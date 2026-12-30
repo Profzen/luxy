@@ -87,6 +87,8 @@ function Storefront({ onOpenAdmin }) {
   const [heroIdx, setHeroIdx] = useState(0);
   const [mouseOffset, setMouseOffset] = useState({ x: 0, y: 0 });
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 4;
   const [focus3DMode, setFocus3DMode] = useState('watch');
 
   const [products, setProducts] = useState([]);
@@ -168,6 +170,17 @@ function Storefront({ onOpenAdmin }) {
       return catOk && qOk;
     });
   }, [products, categoryFilter, searchTerm]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedProducts = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredProducts.slice(start, start + PAGE_SIZE);
+  }, [filteredProducts, safePage]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [categoryFilter, searchTerm]);
 
   const dealProducts = useMemo(() => {
     const deals = products.filter((p) => p.is_deal);
@@ -613,91 +626,128 @@ function Storefront({ onOpenAdmin }) {
           </div>
 
           <div className="karma-product-grid">
-            {filteredProducts.map((p) => {
+            {paginatedProducts.map((p) => {
               const liked = wishlist.includes(p.id);
               const compared = compareIds.includes(p.id);
               const isCutout = (p.image_url || '').endsWith('.png');
               return (
                 <div key={p.id} className="product-card">
-                  <div
-                    className={`product-media ${isCutout ? 'is-cutout' : ''}`}
-                    onClick={() => {
-                      setQuickView(p);
-                      setSelectedSize(p.specs?.sizes?.[2] || '42');
-                    }}
-                    style={{ cursor: 'pointer' }}
-                  >
+                  <div className={`product-media ${isCutout ? 'is-cutout' : ''}`}>
                     {p.tag && <span className="product-pill-tag">{p.tag}</span>}
+
+                    {/* Bloom frosted corner Wishlist heart */}
+                    <button
+                      type="button"
+                      className={`bloom-wish-btn ${liked ? 'is-liked' : ''}`}
+                      onClick={() => toggleWish(p.id)}
+                      aria-label="Favoris"
+                    >
+                      <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
+                    </button>
+
                     <img src={p.image_url} alt={p.name} />
+
+                    {/* Exact Stylish floating 50x50 circular buttons (15px upward reveal + 8px hover lift) */}
+                    <div className="stylish-cart-concern">
+                      <button
+                        type="button"
+                        className="stylish-circle-btn"
+                        onClick={() => addToCart(p)}
+                        title="Ajouter au panier"
+                        aria-label="Ajouter au panier"
+                      >
+                        <ShoppingBag size={19} />
+                      </button>
+                      <button
+                        type="button"
+                        className="stylish-circle-btn"
+                        onClick={() => {
+                          setQuickView(p);
+                          setSelectedSize(p.specs?.sizes?.[2] || '42');
+                        }}
+                        title="Aperçu rapide"
+                        aria-label="Aperçu rapide"
+                      >
+                        <Search size={19} />
+                      </button>
+                      <button
+                        type="button"
+                        className="stylish-circle-btn"
+                        style={compared ? { background: 'var(--karma-grad)', color: '#fff' } : undefined}
+                        onClick={() => toggleCompare(p.id)}
+                        title="Comparer"
+                        aria-label="Comparer"
+                      >
+                        <RefreshCw size={18} />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="product-info">
-                    <h6>{p.name}</h6>
+                    <div className="product-info-top">
+                      <h6>
+                        <button
+                          type="button"
+                          className="text-hover-link"
+                          style={{ textAlign: 'left', fontWeight: 600, fontSize: 14, textTransform: 'uppercase' }}
+                          onClick={() => {
+                            setQuickView(p);
+                            setSelectedSize(p.specs?.sizes?.[2] || '42');
+                          }}
+                        >
+                          {p.name}
+                        </button>
+                      </h6>
+                    </div>
                     <div className="product-price-row">
                       <span className="product-price-now">{Number(p.price).toFixed(2)} €</span>
                       {p.old_price && (
                         <span className="product-price-old">{Number(p.old_price).toFixed(2)} €</span>
                       )}
                     </div>
-
-                    {/* Exact Karma 4 circular #828bb2 action icons */}
-                    <div className="karma-icon-bar">
-                      <button
-                        type="button"
-                        className="karma-social-info"
-                        onClick={() => addToCart(p)}
-                        aria-label="Ajouter au panier"
-                      >
-                        <span className="karma-icon-circle">
-                          <ShoppingBag size={14} />
-                        </span>
-                        <span className="karma-hover-text">Ajouter</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`karma-social-info ${liked ? 'is-active' : ''}`}
-                        onClick={() => toggleWish(p.id)}
-                        aria-label="Favoris"
-                      >
-                        <span className="karma-icon-circle">
-                          <Heart size={14} fill={liked ? 'currentColor' : 'none'} />
-                        </span>
-                        <span className="karma-hover-text">Favoris</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`karma-social-info ${compared ? 'is-active' : ''}`}
-                        onClick={() => toggleCompare(p.id)}
-                        aria-label="Comparer"
-                      >
-                        <span className="karma-icon-circle">
-                          <RefreshCw size={13} />
-                        </span>
-                        <span className="karma-hover-text">Comparer</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        className="karma-social-info"
-                        onClick={() => {
-                          setQuickView(p);
-                          setSelectedSize(p.specs?.sizes?.[2] || '42');
-                        }}
-                        aria-label="Voir plus"
-                      >
-                        <span className="karma-icon-circle">
-                          <Maximize2 size={13} />
-                        </span>
-                        <span className="karma-hover-text">Voir plus</span>
-                      </button>
-                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
+
+          {/* Public Catalog Pagination */}
+          {filteredProducts.length > 0 && (
+            <div className="pagination-bar" aria-label="Pagination catalogue">
+              <span className="pagination-info">
+                Affichage {(safePage - 1) * PAGE_SIZE + 1}–
+                {Math.min(safePage * PAGE_SIZE, filteredProducts.length)} sur {filteredProducts.length} pièces
+              </span>
+              <div className="pagination-controls">
+                <button
+                  type="button"
+                  className="page-btn"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((n) => Math.max(1, n - 1))}
+                >
+                  Précédent
+                </button>
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    className={`page-btn ${safePage === num ? 'is-active' : ''}`}
+                    onClick={() => setPage(num)}
+                  >
+                    {num}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="page-btn"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((n) => Math.min(totalPages, n + 1))}
+                >
+                  Suivant
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -1104,14 +1154,14 @@ function Storefront({ onOpenAdmin }) {
               <div className="cart-modal-foot">
                 <button
                   type="button"
-                  className="cart-btn-view"
+                  className="cart-btn-view hvr-sweep"
                   onClick={() => setCartOpen(false)}
                 >
                   Continuer mes achats
                 </button>
                 <button
                   type="button"
-                  className="cart-btn-checkout"
+                  className="cart-btn-checkout hvr-sweep"
                   disabled={cart.length === 0}
                   onClick={() => {
                     setCartOpen(false);
