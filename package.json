@@ -1,0 +1,41 @@
+{
+  "name": "luxy",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "node server/index.js",
+    "dev:web": "vite",
+    "db:migrate": "node server/migrate.js",
+    "build": "vite build",
+    "lint": "oxlint",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "@neon/auth": "^0.10.0",
+    "@neon/config": "^1.20.2",
+    "@neon/env": "^2.2.3",
+    "@neon/realtime": "^0.3.1",
+    "@neon/realtime-react": "^0.3.0",
+    "dotenv": "^18.0.10",
+    "framer-motion": "^15.0.3",
+    "hono": "^4.13.28",
+    "jose": "^6.3.1",
+    "lenis": "^1.3.32",
+    "lucide-react": "^1.96.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "oxlint": "^1.98.0",
+    "vite": "^8.4.5"
+  }
+}

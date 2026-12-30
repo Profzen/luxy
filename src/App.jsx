@@ -1,0 +1,1158 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { RealtimeProvider, useLiveQuery } from '@neon/realtime-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  CheckCircle2,
+  Clock,
+  Eye,
+  Feather,
+  Footprints,
+  Headphones,
+  Heart,
+  Minus,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  Truck,
+  UserCog,
+  Watch,
+  X,
+} from 'lucide-react';
+import OrganicSculpture3D from './components/OrganicSculpture3D';
+import AdminPanel from './components/AdminPanel';
+import { realtimeClient } from './lib/neonClient';
+
+const HERO_SLIDES = [
+  {
+    tag: 'Collection Karma × Luxy',
+    title: 'Nouvelle Collection Montres & Souliers!',
+    desc: 'La sneaker iconique Karma rencontre la précision horlogère Luxy. Deux univers sculptés pour cohabiter avec douceur, équilibre et allure.',
+    shoeImg: '/images/karma-shoe-hero.png',
+    watchImg: '/images/watch-cutout.png',
+    watchLabel: 'Luxy Smart Pulse',
+    watchPrice: '320 €',
+  },
+  {
+    tag: 'Édition Atelier Organique',
+    title: 'Daim Sable & Or Champagne!',
+    desc: 'Des matières naturelles et des lignes fluides : associez nos souliers cousus main à nos garde-temps automatiques 72h.',
+    shoeImg: '/images/shoe-sand.jpg',
+    watchImg: '/images/watch-ivory.jpg',
+    watchLabel: 'Luxy Solis 39',
+    watchPrice: '390 €',
+  },
+];
+
+function useCountdown(targetIso) {
+  const [left, setLeft] = useState({ days: 6, hours: 18, mins: 42, secs: 15 });
+  useEffect(() => {
+    const target = targetIso ? new Date(targetIso).getTime() : Date.now() + 6 * 86400000;
+    const tick = () => {
+      const diff = Math.max(0, target - Date.now());
+      setLeft({
+        days: Math.floor(diff / 86400000),
+        hours: Math.floor((diff % 86400000) / 3600000),
+        mins: Math.floor((diff % 3600000) / 60000),
+        secs: Math.floor((diff % 60000) / 1000),
+      });
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [targetIso]);
+  return left;
+}
+
+// Live Neon Realtime wrapper for products
+function LiveProductsBridge({ sealedQuery, refreshQuery, onSync }) {
+  const { data, status } = useLiveQuery(sealedQuery, { refreshQuery });
+  useEffect(() => {
+    if (Array.isArray(data)) {
+      onSync(data, status);
+    }
+  }, [data, status, onSync]);
+  return null;
+}
+
+function Storefront({ onOpenAdmin }) {
+  const [sticky, setSticky] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [heroIdx, setHeroIdx] = useState(0);
+  const [mouseOffset, setMouseOffset] = useState({ x: 0, y: 0 });
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [focus3DMode, setFocus3DMode] = useState('watch');
+
+  const [products, setProducts] = useState([]);
+  const [sealedProducts, setSealedProducts] = useState(null);
+  const [realtimeStatus, setRealtimeStatus] = useState('connecting');
+  const [meta, setMeta] = useState({ reviews: [], faqs: [], settings: {} });
+
+  const [wishlist, setWishlist] = useState([]);
+  const [quickView, setQuickView] = useState(null);
+  const [selectedSize, setSelectedSize] = useState('42');
+
+  const [cart, setCart] = useState([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [orderForm, setOrderForm] = useState({
+    customer_name: '',
+    customer_email: '',
+    customer_phone: '',
+    shipping_address: '',
+    city: '',
+  });
+  const [orderResult, setOrderResult] = useState(null);
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
+
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterDone, setNewsletterDone] = useState(false);
+
+  const countdown = useCountdown(meta.settings?.hero?.dealEndsAt);
+
+  useEffect(() => {
+    const onScroll = () => setSticky(window.scrollY > 45);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const fetchSealedProducts = useCallback(async () => {
+    const res = await fetch('/api/realtime/products', { method: 'POST' });
+    if (!res.ok) throw new Error('Seal failed');
+    return res.json();
+  }, []);
+
+  // Load initial catalog from Neon Postgres + seal Neon Realtime live query
+  useEffect(() => {
+    fetch('/api/products')
+      .then((r) => r.json())
+      .then((rows) => {
+        if (Array.isArray(rows)) setProducts(rows);
+      })
+      .catch(() => {});
+
+    fetch('/api/storefront-meta')
+      .then((r) => r.json())
+      .then((d) => setMeta(d))
+      .catch(() => {});
+
+    if (realtimeClient) {
+      fetchSealedProducts()
+        .then(setSealedProducts)
+        .catch(() => setRealtimeStatus('fallback'));
+    }
+  }, [fetchSealedProducts]);
+
+  const handleRealtimeSync = useCallback((rows, status) => {
+    setProducts(rows);
+    setRealtimeStatus(status || 'live');
+  }, []);
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      const catOk = categoryFilter === 'all' || p.category === categoryFilter;
+      const q = searchTerm.trim().toLowerCase();
+      const qOk =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q);
+      return catOk && qOk;
+    });
+  }, [products, categoryFilter, searchTerm]);
+
+  const dealProducts = useMemo(() => {
+    const deals = products.filter((p) => p.is_deal);
+    return deals.length ? deals : products.slice(0, 6);
+  }, [products]);
+
+  const addToCart = (product, variant = '') => {
+    const chosenVariant =
+      variant || (product.category === 'chaussures' ? 'Pointure 42' : product.specs?.diameter || 'Standard');
+    setCart((prev) => {
+      const key = `${product.id}-${chosenVariant}`;
+      const exists = prev.find((i) => i.key === key);
+      if (exists) {
+        return prev.map((i) => (i.key === key ? { ...i, qty: i.qty + 1 } : i));
+      }
+      return [
+        ...prev,
+        {
+          key,
+          id: product.id,
+          name: product.name,
+          price: Number(product.price),
+          image_url: product.image_url,
+          variant: chosenVariant,
+          qty: 1,
+        },
+      ];
+    });
+    setCartOpen(true);
+  };
+
+  const updateCartQty = (key, delta) => {
+    setCart((prev) =>
+      prev.map((i) => (i.key === key ? { ...i, qty: i.qty + delta } : i)).filter((i) => i.qty > 0)
+    );
+  };
+
+  const toggleWish = (id) => {
+    setWishlist((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const cartCount = cart.reduce((s, i) => s + i.qty, 0);
+  const cartTotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
+
+  const handleCheckout = async (e) => {
+    e.preventDefault();
+    setOrderSubmitting(true);
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...orderForm, items: cart }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erreur commande');
+      setOrderResult(data);
+      setCart([]);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setOrderSubmitting(false);
+    }
+  };
+
+  const handleNewsletter = async (e) => {
+    e.preventDefault();
+    if (!newsletterEmail.trim()) return;
+    const res = await fetch('/api/newsletter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: newsletterEmail }),
+    });
+    if (res.ok) {
+      setNewsletterDone(true);
+      setNewsletterEmail('');
+    }
+  };
+
+  const slide = HERO_SLIDES[heroIdx];
+  const featuredDeal = dealProducts[0] || products[0];
+
+  return (
+    <div id="home">
+      {realtimeClient && sealedProducts && (
+        <LiveProductsBridge
+          sealedQuery={sealedProducts}
+          refreshQuery={fetchSealedProducts}
+          onSync={handleRealtimeSync}
+        />
+      )}
+
+      {/* 1. KARMA FLOATING / STICKY NAVBAR */}
+      <div className={`karma-header-wrap ${sticky ? 'is-sticky' : ''}`}>
+        <header className="karma-header">
+          <a href="#home" className="karma-brand">
+            <span className="karma-brand-mark">L</span>
+            LUXY<span className="accent">.</span>
+          </a>
+
+          <nav className="karma-nav" aria-label="Navigation">
+            <a href="#home" className="is-active">
+              Accueil
+            </a>
+            <a
+              href="#boutique"
+              onClick={() => setCategoryFilter('all')}
+            >
+              Boutique
+            </a>
+            <a
+              href="#boutique"
+              onClick={() => setCategoryFilter('montres')}
+            >
+              Montres
+            </a>
+            <a
+              href="#boutique"
+              onClick={() => setCategoryFilter('chaussures')}
+            >
+              Chaussures
+            </a>
+            <a href="#focus-3d">Atelier 3D</a>
+            <a href="#offre-exclusive">Offres</a>
+            <button type="button" onClick={onOpenAdmin} style={{ color: 'var(--karma-orange)', fontWeight: 600 }}>
+              Admin
+            </button>
+          </nav>
+
+          <div className="karma-nav-utils">
+            <button
+              type="button"
+              className="nav-icon-btn"
+              onClick={() => setCartOpen(true)}
+              aria-label="Panier"
+            >
+              <ShoppingBag size={19} />
+              <span className="nav-badge">{cartCount}</span>
+            </button>
+            <button
+              type="button"
+              className="nav-icon-btn"
+              onClick={() => setSearchOpen((v) => !v)}
+              aria-label="Rechercher"
+            >
+              <Search size={19} />
+            </button>
+            <button
+              type="button"
+              className="nav-icon-btn"
+              onClick={onOpenAdmin}
+              title="Administration"
+              aria-label="Ouvrir l'administration"
+            >
+              <UserCog size={19} />
+            </button>
+          </div>
+        </header>
+
+        {/* Karma Signature Slide-Down Orange-Gold Search Bar */}
+        <AnimatePresence>
+          {searchOpen && (
+            <motion.div
+              className="karma-search-bar"
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22 }}
+            >
+              <Search size={16} color="#fff" />
+              <input
+                autoFocus
+                placeholder="Rechercher une montre, une sneaker, du daim..."
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              />
+              <button type="button" onClick={() => setSearchOpen(false)} aria-label="Fermer recherche">
+                <X size={18} color="#fff" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* 2. KARMA HERO BANNER (SHOE + WATCH COHABITATION IN SOFT 3D PARALLAX) */}
+      <section
+        className="karma-hero"
+        onMouseMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setMouseOffset({
+            x: ((e.clientX - r.left) / r.width - 0.5) * 26,
+            y: ((e.clientY - r.top) / r.height - 0.5) * 18,
+          });
+        }}
+        onMouseLeave={() => setMouseOffset({ x: 0, y: 0 })}
+      >
+        <div className="karma-hero-wedge" />
+
+        <div className="container karma-hero-grid">
+          <motion.div
+            key={`text-${heroIdx}`}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55 }}
+          >
+            <span className="hero-tag">{slide.tag}</span>
+            <h1>{slide.title}</h1>
+            <p>{slide.desc}</p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 22 }}>
+              <button
+                type="button"
+                className="karma-add-bag"
+                onClick={() => {
+                  if (products[0]) addToCart(products[0]);
+                }}
+              >
+                <span className="karma-add-bag-circle">
+                  <Plus size={20} />
+                </span>
+                Ajouter au panier
+              </button>
+              <a href="#boutique" className="outline-btn">
+                Explorer le catalogue
+              </a>
+            </div>
+          </motion.div>
+
+          {/* Dual-Layer Soft 3D Shoe + Watch Cohabitation */}
+          <div className="duo-stage">
+            <div className="duo-orb-glow" />
+            <motion.img
+              key={`shoe-${heroIdx}`}
+              src={slide.shoeImg}
+              alt="Chaussure phare Luxy Karma"
+              className="duo-shoe-layer"
+              style={{
+                borderRadius: heroIdx === 1 ? 26 : 0,
+                transform: `translate3d(${mouseOffset.x * 0.7}px, ${mouseOffset.y * 0.7}px, 0)`,
+              }}
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.6 }}
+            />
+            <motion.div
+              key={`watch-${heroIdx}`}
+              className="duo-watch-layer"
+              style={{
+                transform: `translate3d(${-mouseOffset.x * 0.95}px, ${-mouseOffset.y * 0.95}px, 40px)`,
+              }}
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.65, delay: 0.1 }}
+            >
+              <img src={slide.watchImg} alt={slide.watchLabel} />
+              <div className="duo-watch-caption">
+                <span>{slide.watchLabel}</span>
+                <span>{slide.watchPrice}</span>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+
+        <div className="hero-slider-controls">
+          <button
+            type="button"
+            className="hero-slide-btn"
+            onClick={() => setHeroIdx((i) => (i - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+          >
+            <ArrowLeft size={15} /> PREV
+          </button>
+          <button
+            type="button"
+            className="hero-slide-btn"
+            onClick={() => setHeroIdx((i) => (i + 1) % HERO_SLIDES.length)}
+          >
+            NEXT <ArrowRight size={15} />
+          </button>
+        </div>
+      </section>
+
+      {/* 3. KARMA FLOATING 4-FEATURE STRIP */}
+      <section className="features-strip-wrap">
+        <div className="container">
+          <div className="features-inner">
+            <div className="single-feature">
+              <div className="feature-icon">
+                <Truck size={30} strokeWidth={1.6} />
+              </div>
+              <h6>Livraison Offerte</h6>
+              <p>Expédition express sur toute commande</p>
+            </div>
+            <div className="single-feature">
+              <div className="feature-icon">
+                <RefreshCw size={30} strokeWidth={1.6} />
+              </div>
+              <h6>Retours 30 Jours</h6>
+              <p>Échange pointure &amp; retour simplifié</p>
+            </div>
+            <div className="single-feature">
+              <div className="feature-icon">
+                <Headphones size={30} strokeWidth={1.6} />
+              </div>
+              <h6>Support 24/7</h6>
+              <p>Conseillers horlogers &amp; bottiers</p>
+            </div>
+            <div className="single-feature">
+              <div className="feature-icon">
+                <ShieldCheck size={30} strokeWidth={1.6} />
+              </div>
+              <h6>Paiement Sécurisé</h6>
+              <p>Garantie atelier jusqu’à 5 ans</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. KARMA CATEGORY MOSAIC GRID */}
+      <section style={{ padding: '36px 0 64px' }}>
+        <div className="container">
+          <div className="mosaic-grid">
+            <div className="mosaic-left">
+              <div
+                className="mosaic-tile"
+                onClick={() => {
+                  setCategoryFilter('chaussures');
+                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              >
+                <img src="/images/shoe-sand.jpg" alt="Sneakers organiques" />
+                <div className="mosaic-overlay">
+                  <h5>Sneakers &amp; Souliers</h5>
+                  <span>Voir la collection</span>
+                </div>
+              </div>
+              <div
+                className="mosaic-tile"
+                onClick={() => {
+                  setCategoryFilter('montres');
+                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              >
+                <img src="/images/watch-ivory.jpg" alt="Montres Champagne" />
+                <div className="mosaic-overlay">
+                  <h5>Montres Atelier</h5>
+                  <span>Automatique 72h</span>
+                </div>
+              </div>
+              <div
+                className="mosaic-tile"
+                onClick={() => {
+                  setCategoryFilter('montres');
+                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              >
+                <img src="/images/watch-obsidian.jpg" alt="Montres Titane" />
+                <div className="mosaic-overlay">
+                  <h5>Titane &amp; Obsidienne</h5>
+                  <span>Série limitée</span>
+                </div>
+              </div>
+              <div
+                className="mosaic-tile"
+                onClick={() => {
+                  setCategoryFilter('chaussures');
+                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              >
+                <img src="/images/shoe-espresso.jpg" alt="Souliers Espresso" />
+                <div className="mosaic-overlay">
+                  <h5>Cuirs Cousus Main</h5>
+                  <span>Confort absolu</span>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="mosaic-tile mosaic-tile--tall"
+              onClick={() => document.getElementById('offre-exclusive')?.scrollIntoView({ behavior: 'smooth' })}
+            >
+              <img src="/images/watch-hero-bg.png" alt="Offre Duo Luxy" style={{ opacity: 0.35 }} />
+              <div className="mosaic-overlay" style={{ background: 'transparent' }}>
+                <span style={{ color: '#fff', fontWeight: 600 }}>Offre Duo</span>
+                <h5 style={{ fontSize: 28, marginTop: 8 }}>Montre + Chaussure</h5>
+                <p style={{ color: 'rgba(255,255,255,0.9)', fontSize: 13, margin: '8px 0 18px' }}>
+                  Composez votre duo signature et profitez de nos prix ateliers.
+                </p>
+                <span className="primary-btn" style={{ background: '#222', color: '#fff', height: 42 }}>
+                  Découvrir
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. KARMA + BLOOM LIVE PRODUCT CATALOG (NEON POSTGRES + REALTIME) */}
+      <section id="boutique" className="section-gap" style={{ paddingTop: 48 }}>
+        <div className="container">
+          <div className="section-title-box">
+            <h2>Dernières Arrivées</h2>
+            <p>
+              Nos montres et chaussures publiées en direct depuis la base Neon — survol rapide style
+              Bloom et sélection instantanée.
+            </p>
+          </div>
+
+          <div className="catalog-controls">
+            <div className="catalog-tabs">
+              {[
+                { id: 'all', label: `Tout (${products.length})` },
+                { id: 'montres', label: 'Montres' },
+                { id: 'chaussures', label: 'Chaussures' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`catalog-tab ${categoryFilter === t.id ? 'is-active' : ''}`}
+                  onClick={() => setCategoryFilter(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="live-indicator">
+              <span className="live-dot" />
+              Catalogue synchronisé ({realtimeStatus === 'live' ? 'Neon Realtime Live' : 'Neon Postgres'})
+            </div>
+          </div>
+
+          <div className="karma-product-grid">
+            {filteredProducts.map((p) => {
+              const liked = wishlist.includes(p.id);
+              return (
+                <div key={p.id} className="product-card">
+                  <div className="product-media">
+                    {p.tag && <span className="product-pill-tag">{p.tag}</span>}
+                    <button
+                      type="button"
+                      className={`bloom-wish-btn ${liked ? 'is-liked' : ''}`}
+                      onClick={() => toggleWish(p.id)}
+                      aria-label="Ajouter aux favoris"
+                    >
+                      <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
+                    </button>
+                    <img src={p.image_url} alt={p.name} />
+                    <div className="bloom-quickview-veil">
+                      <button
+                        type="button"
+                        className="bloom-quickview-btn"
+                        onClick={() => {
+                          setQuickView(p);
+                          setSelectedSize(p.specs?.sizes?.[2] || '42');
+                        }}
+                      >
+                        <Eye size={14} /> Aperçu rapide
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="product-info">
+                    <div className="product-cat-label">
+                      {p.category === 'montres' ? 'Horlogerie' : 'Souliers'} · Stock : {p.stock}
+                    </div>
+                    <h6>{p.name}</h6>
+                    <div className="product-price-row">
+                      <span className="product-price-now">{Number(p.price).toFixed(0)} €</span>
+                      {p.old_price && (
+                        <span className="product-price-old">{Number(p.old_price).toFixed(0)} €</span>
+                      )}
+                    </div>
+                    <div className="karma-prd-actions">
+                      <button
+                        type="button"
+                        className="karma-circle-action karma-circle-action--primary"
+                        onClick={() => addToCart(p)}
+                      >
+                        <ShoppingBag size={13} /> Ajouter
+                      </button>
+                      <button
+                        type="button"
+                        className="karma-circle-action"
+                        onClick={() => {
+                          setQuickView(p);
+                          setSelectedSize(p.specs?.sizes?.[2] || '42');
+                        }}
+                        title="Détails"
+                      >
+                        <Eye size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 6. WATCH TEMPLATE SIGNATURE 3-COLUMN 3D FOCUS */}
+      <section id="focus-3d" className="section-gap watch-focus-section">
+        <div className="container">
+          <div className="section-title-box">
+            <h2>Rendu 3D Doux &amp; Organique</h2>
+            <p>
+              Faites pivoter nos silhouettes 3D en temps réel et basculez entre l’univers Horlogerie
+              et Souliers.
+            </p>
+          </div>
+
+          <div className="watch-focus-grid">
+            <div>
+              <div className="focus-card">
+                <Clock size={24} color="#ff6c00" />
+                <h5>Précision Silencieuse</h5>
+                <p>Calibres automatiques réglés avec soin et verre saphir anti-reflet bombé.</p>
+              </div>
+              <div className="focus-card">
+                <Feather size={24} color="#ff6c00" />
+                <h5>Matières Organiques</h5>
+                <p>Cuirs pleine fleur italiens et finitions satinées douces au toucher.</p>
+              </div>
+            </div>
+
+            <div className="focus-3d-box">
+              <OrganicSculpture3D mode={focus3DMode} scrollSpin />
+              <div className="focus-toggle">
+                <button
+                  type="button"
+                  className={focus3DMode === 'watch' ? 'is-active' : ''}
+                  onClick={() => setFocus3DMode('watch')}
+                >
+                  <Watch size={12} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+                  Montre 3D
+                </button>
+                <button
+                  type="button"
+                  className={focus3DMode === 'shoe' ? 'is-active' : ''}
+                  onClick={() => setFocus3DMode('shoe')}
+                >
+                  <Footprints size={12} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+                  Soulier 3D
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="focus-card">
+                <Footprints size={24} color="#ff6c00" />
+                <h5>Semelle Anatomique</h5>
+                <p>Amorti naturel sculpté qui accompagne chaque mouvement sans fatigue.</p>
+              </div>
+              <div className="focus-card">
+                <Award size={24} color="#ff6c00" />
+                <h5>Garantie Atelier 5 Ans</h5>
+                <p>Entretien, polissage et ressemelage assurés directement par la maison.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 7. KARMA EXCLUSIVE HOT DEAL 50/50 SPLIT + LIVE COUNTDOWN */}
+      <section id="offre-exclusive" className="exclusive-split">
+        <div className="exclusive-left">
+          <h2>{meta.settings?.hero?.dealTitle || 'Offre Exclusive Duo — Bientôt Terminée !'}</h2>
+          <p>Profitez de tarifs atelier sur notre sélection Montres &amp; Chaussures de la semaine.</p>
+          <div className="countdown-box">
+            <div className="countdown-cell">
+              <strong>{String(countdown.days).padStart(2, '0')}</strong>
+              <span>Jours</span>
+            </div>
+            <div className="countdown-cell">
+              <strong>{String(countdown.hours).padStart(2, '0')}</strong>
+              <span>Heures</span>
+            </div>
+            <div className="countdown-cell">
+              <strong>{String(countdown.mins).padStart(2, '0')}</strong>
+              <span>Mins</span>
+            </div>
+            <div className="countdown-cell">
+              <strong>{String(countdown.secs).padStart(2, '0')}</strong>
+              <span>Secs</span>
+            </div>
+          </div>
+          <a href="#boutique" className="primary-btn">
+            Profiter de l’offre
+          </a>
+        </div>
+
+        <div className="exclusive-right">
+          {featuredDeal && (
+            <>
+              <img
+                src={featuredDeal.image_url}
+                alt={featuredDeal.name}
+                className="exclusive-featured-img"
+                style={{ borderRadius: 16 }}
+              />
+              <div className="product-price-row" style={{ justifyContent: 'center' }}>
+                <span className="product-price-now" style={{ fontSize: 22 }}>
+                  {Number(featuredDeal.price).toFixed(0)} €
+                </span>
+                {featuredDeal.old_price && (
+                  <span className="product-price-old" style={{ fontSize: 16 }}>
+                    {Number(featuredDeal.old_price).toFixed(0)} €
+                  </span>
+                )}
+              </div>
+              <h4 style={{ fontSize: 20, marginBottom: 20, textTransform: 'uppercase' }}>
+                {featuredDeal.name}
+              </h4>
+              <button
+                type="button"
+                className="karma-add-bag"
+                onClick={() => addToCart(featuredDeal)}
+              >
+                <span className="karma-add-bag-circle">
+                  <ShoppingBag size={18} />
+                </span>
+                Ajouter au panier
+              </button>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* 8. KARMA DEALS OF THE WEEK */}
+      <section className="section-gap">
+        <div className="container">
+          <div className="section-title-box">
+            <h2>Offres de la Semaine</h2>
+            <p>Sélection rapide de nos meilleures pièces horlogères et souliers disponibles immédiatement.</p>
+          </div>
+
+          <div className="deals-layout">
+            <div className="deals-mini-grid">
+              {dealProducts.slice(0, 6).map((p) => (
+                <div
+                  key={p.id}
+                  className="deal-mini-card"
+                  onClick={() => {
+                    setQuickView(p);
+                    setSelectedSize(p.specs?.sizes?.[2] || '42');
+                  }}
+                >
+                  <img src={p.image_url} alt={p.name} />
+                  <div>
+                    <h6>{p.name}</h6>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+                      <strong style={{ color: 'var(--karma-ink)' }}>{Number(p.price).toFixed(0)} €</strong>
+                      {p.old_price && (
+                        <span style={{ fontSize: 12, color: '#bbb', textDecoration: 'line-through' }}>
+                          {Number(p.old_price).toFixed(0)} €
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="deal-banner-promo">
+              <span style={{ fontSize: 11, letterSpacing: '0.14em', textTransform: 'uppercase' }}>
+                Édition Limitée
+              </span>
+              <h4>Pack Duo Luxy</h4>
+              <p style={{ color: 'rgba(255,255,255,0.9)', fontSize: 13 }}>
+                1 Montre + 1 Paire de Souliers = Livraison Express &amp; Écrin offerts.
+              </p>
+              <a href="#boutique" className="primary-btn" style={{ background: '#222', height: 42 }}>
+                Voir les duos
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 9. KARMA DARK FOOTER */}
+      <footer className="karma-footer">
+        <div className="container">
+          <div className="karma-footer-grid">
+            <div>
+              <h6>À propos de LUXY</h6>
+              <p>
+                Boutique spécialisée en montres et chaussures inspirée par la fluidité organique.
+                Catalogue et commandes propulsés en temps réel par Neon.
+              </p>
+            </div>
+
+            <div>
+              <h6>Newsletter</h6>
+              <p>Restez informé de nos nouvelles arrivées Montres &amp; Chaussures.</p>
+              <form className="footer-nl-form" onSubmit={handleNewsletter}>
+                <input
+                  type="email"
+                  required
+                  placeholder="Votre adresse email"
+                  value={newsletterEmail}
+                  onChange={(e) => setNewsletterEmail(e.target.value)}
+                />
+                <button type="submit" aria-label="S'inscrire">
+                  <ArrowRight size={16} />
+                </button>
+              </form>
+              {newsletterDone && (
+                <p style={{ color: '#ffba00', fontSize: 12, marginTop: 8 }}>
+                  Inscrit avec succès dans Neon Postgres !
+                </p>
+              )}
+            </div>
+
+            <div>
+              <h6>Catégories</h6>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <a href="#boutique" onClick={() => setCategoryFilter('montres')}>Montres Automatiques</a>
+                <a href="#boutique" onClick={() => setCategoryFilter('chaussures')}>Sneakers &amp; Souliers</a>
+                <a href="#focus-3d">Atelier 3D</a>
+                <a href="#offre-exclusive">Offres de la semaine</a>
+              </div>
+            </div>
+
+            <div>
+              <h6>Administration</h6>
+              <p style={{ marginBottom: 12 }}>Accéder au back-office complet (produits, stocks, commandes).</p>
+              <button type="button" className="primary-btn" style={{ height: 38, padding: '0 18px', fontSize: 11 }} onClick={onOpenAdmin}>
+                Ouvrir /admin
+              </button>
+            </div>
+          </div>
+
+          <div className="footer-bottom">
+            © {new Date().getFullYear()} LUXY — Montres &amp; Chaussures · Propulsé par Neon Postgres, Auth, Realtime &amp; AI Gateway
+          </div>
+        </div>
+      </footer>
+
+      {/* BLOOM QUICK VIEW MODAL */}
+      {quickView && (
+        <>
+          <div className="backdrop" onClick={() => setQuickView(null)} />
+          <div className="modal-box">
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+              <button type="button" onClick={() => setQuickView(null)}>
+                <X size={20} />
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.1fr', gap: 28, alignItems: 'center' }}>
+              <img
+                src={quickView.image_url}
+                alt={quickView.name}
+                style={{ width: '100%', aspectRatio: '1/1', objectFit: 'cover', borderRadius: 12, background: '#f5f5fa' }}
+              />
+              <div>
+                <span className="hero-tag" style={{ marginBottom: 10 }}>
+                  {quickView.category === 'montres' ? 'Horlogerie' : 'Souliers'}
+                </span>
+                <h3 style={{ fontSize: 26, marginBottom: 10 }}>{quickView.name}</h3>
+                <div className="product-price-row">
+                  <span className="product-price-now" style={{ fontSize: 22 }}>
+                    {Number(quickView.price).toFixed(0)} €
+                  </span>
+                  {quickView.old_price && (
+                    <span className="product-price-old">{Number(quickView.old_price).toFixed(0)} €</span>
+                  )}
+                </div>
+                <p style={{ marginBottom: 18 }}>{quickView.description}</p>
+
+                {quickView.category === 'chaussures' ? (
+                  <div style={{ marginBottom: 20 }}>
+                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Choisir la pointure :</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      {(quickView.specs?.sizes || ['39', '40', '41', '42', '43', '44']).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          className={`size-chip ${selectedSize === sz ? 'is-selected' : ''}`}
+                          onClick={() => setSelectedSize(sz)}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ marginBottom: 20, fontSize: 13, background: '#f9f9ff', padding: 12, borderRadius: 8 }}>
+                    <div><strong>Diamètre :</strong> {quickView.specs?.diameter || '40 mm'}</div>
+                    <div><strong>Mouvement :</strong> {quickView.specs?.movement || 'Automatique'}</div>
+                    <div><strong>Étanchéité :</strong> {quickView.specs?.waterResistance || '5 ATM'}</div>
+                    <div><strong>Bracelet :</strong> {quickView.specs?.strap || 'Cuir'}</div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="primary-btn"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    addToCart(
+                      quickView,
+                      quickView.category === 'chaussures'
+                        ? `Pointure ${selectedSize}`
+                        : quickView.specs?.diameter || 'Standard'
+                    );
+                    setQuickView(null);
+                  }}
+                >
+                  <ShoppingBag size={16} /> Ajouter au panier
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* CART DRAWER */}
+      <AnimatePresence>
+        {cartOpen && (
+          <>
+            <motion.div className="backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setCartOpen(false)} />
+            <motion.aside
+              className="drawer"
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ duration: 0.35 }}
+            >
+              <div style={{ padding: '20px 24px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h4 style={{ fontSize: 20 }}>Votre Panier ({cartCount})</h4>
+                <button type="button" onClick={() => setCartOpen(false)}>
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div style={{ flex: 1, overflowY: 'auto', padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {cart.length === 0 ? (
+                  <p>Votre panier est vide.</p>
+                ) : (
+                  cart.map((item) => (
+                    <div key={item.key} style={{ display: 'grid', gridTemplateColumns: '64px 1fr auto', gap: 12, alignItems: 'center', borderBottom: '1px solid #f2f2f2', paddingBottom: 14 }}>
+                      <img src={item.image_url} alt={item.name} style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'cover' }} />
+                      <div>
+                        <div style={{ fontWeight: 600, color: 'var(--karma-ink)', fontSize: 14 }}>{item.name}</div>
+                        <div style={{ fontSize: 12, color: '#888' }}>{item.variant} · {item.price} €</div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <button type="button" className="size-chip" style={{ minWidth: 28, height: 28, padding: 0 }} onClick={() => updateCartQty(item.key, -1)}>
+                          <Minus size={12} />
+                        </button>
+                        <span style={{ fontSize: 13, minWidth: 18, textAlign: 'center' }}>{item.qty}</span>
+                        <button type="button" className="size-chip" style={{ minWidth: 28, height: 28, padding: 0 }} onClick={() => updateCartQty(item.key, 1)}>
+                          <Plus size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div style={{ padding: 22, borderTop: '1px solid #eee', background: '#fafbfe' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16, fontSize: 16 }}>
+                  <span>Total</span>
+                  <strong>{cartTotal.toLocaleString('fr-FR')} €</strong>
+                </div>
+                <button
+                  type="button"
+                  className="primary-btn"
+                  style={{ width: '100%' }}
+                  disabled={cart.length === 0}
+                  onClick={() => {
+                    setCartOpen(false);
+                    setOrderResult(null);
+                    setCheckoutOpen(true);
+                  }}
+                >
+                  Passer la commande
+                </button>
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* REAL CHECKOUT MODAL (WRITES TO NEON POSTGRES) */}
+      {checkoutOpen && (
+        <>
+          <div className="backdrop" onClick={() => setCheckoutOpen(false)} />
+          <div className="modal-box" style={{ width: 'min(520px, 94vw)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+              <h3 style={{ fontSize: 22 }}>Finaliser la commande</h3>
+              <button type="button" onClick={() => setCheckoutOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {orderResult ? (
+              <div style={{ textAlign: 'center', padding: '18px 0' }}>
+                <CheckCircle2 size={46} color="#16a34a" style={{ margin: '0 auto 12px' }} />
+                <h4 style={{ fontSize: 20, marginBottom: 8 }}>Commande confirmée !</h4>
+                <p style={{ marginBottom: 16 }}>
+                  Référence : <strong>{orderResult.order_number}</strong> — enregistrée dans Neon Postgres.
+                </p>
+                <button type="button" className="primary-btn" onClick={() => setCheckoutOpen(false)}>
+                  Retour à la boutique
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleCheckout} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <input
+                  required
+                  className="admin-input"
+                  placeholder="Nom complet *"
+                  value={orderForm.customer_name}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, customer_name: e.target.value }))}
+                />
+                <input
+                  required
+                  type="email"
+                  className="admin-input"
+                  placeholder="Email *"
+                  value={orderForm.customer_email}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, customer_email: e.target.value }))}
+                />
+                <input
+                  className="admin-input"
+                  placeholder="Téléphone"
+                  value={orderForm.customer_phone}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, customer_phone: e.target.value }))}
+                />
+                <input
+                  required
+                  className="admin-input"
+                  placeholder="Adresse de livraison *"
+                  value={orderForm.shipping_address}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, shipping_address: e.target.value }))}
+                />
+                <input
+                  required
+                  className="admin-input"
+                  placeholder="Ville *"
+                  value={orderForm.city}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, city: e.target.value }))}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', fontWeight: 600 }}>
+                  <span>Total à régler</span>
+                  <span>{cartTotal.toLocaleString('fr-FR')} €</span>
+                </div>
+                <button type="submit" className="primary-btn" disabled={orderSubmitting}>
+                  {orderSubmitting ? 'Validation…' : 'Confirmer la commande'}
+                </button>
+              </form>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  const [route, setRoute] = useState(() =>
+    window.location.pathname.startsWith('/admin') ? 'admin' : 'store'
+  );
+
+  useEffect(() => {
+    const onPop = () =>
+      setRoute(window.location.pathname.startsWith('/admin') ? 'admin' : 'store');
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const navigate = (next) => {
+    window.history.pushState({}, '', next === 'admin' ? '/admin' : '/');
+    setRoute(next);
+    window.scrollTo(0, 0);
+  };
+
+  const content =
+    route === 'admin' ? (
+      <AdminPanel onBackToStore={() => navigate('store')} />
+    ) : (
+      <Storefront onOpenAdmin={() => navigate('admin')} />
+    );
+
+  if (realtimeClient) {
+    return <RealtimeProvider client={realtimeClient}>{content}</RealtimeProvider>;
+  }
+  return content;
+}
