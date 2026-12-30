@@ -916,7 +916,7 @@ img {
   transition: all 0.2s ease;
 }
 
-.page-btn:hover:not(:disabled) {
+.page-btn:hover:not(:disabled):not(.is-active) {
   border-color: var(--karma-orange);
   color: var(--karma-orange);
 }
