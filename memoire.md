@@ -129,6 +129,10 @@ g:\zen\projets\luxy\
   - Suppression du cadre blanc et du prix sur la montre du Hero : `watch-cutout.png` flotte désormais sur **fond 100% transparent** avec ombre portée douce aux côtés de la chaussure Karma.
   - Ajout d’une **auto-complétion en direct** sous la barre de recherche (suggestions instantanées avec miniature, catégorie, prix, ouverture directe de l’aperçu rapide au clic et validation par `Entrée`).
 - **2026-12-30 (Polish Éditorial Complet)** : Suppression de toutes les mentions techniques/développeur dans l’interface publique, l’admin et les messages d’erreur API (aucune référence visible à Neon, Postgres, Auth, Realtime, AI Gateway, localStorage, Vercel ou noms de templates — 100% langage de marque LUXY). Règle permanente : ne jamais afficher de jargon technique dans l’UI.
+- **2026-12-30 (Pointures Partout + Admin CMS Complet & Packs Duo en Base)** :
+  - Ajout du sélecteur de pointures compact sur **toutes** les cartes chaussures (catalogue, pages collections, Offre Exclusive, Comparateur, Aperçu Rapide, Packs Duo) pour choisir la taille avant ajout au panier.
+  - Nouvelle table Postgres **`duo_packs`** + API CRUD `/api/duo-packs` + onglet Admin **« Packs Duo »** (créer, modifier, publier/brouillon, supprimer des packs Montre + Chaussure avec remise `%` ou prix fixe).
+  - API `PUT /api/settings` + onglet Admin **« Site & Promos »** pour administrer de bout en bout le Hero (textes, image de fond, chaussure, montre avec upload direct), l’Offre Exclusive & compte à rebours, la bannière Pack Duo et le numéro WhatsApp — synchronisé en direct avec la boutique publique.
 
 ---
 

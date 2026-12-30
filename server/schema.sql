@@ -95,3 +95,16 @@ CREATE TABLE IF NOT EXISTS user_state (
 
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_note TEXT DEFAULT '';
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS user_email TEXT DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS duo_packs (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  badge TEXT DEFAULT 'Offre Duo -15%',
+  watch_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  shoe_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  discount_percent INTEGER NOT NULL DEFAULT 15,
+  custom_price NUMERIC(10, 2),
+  description TEXT DEFAULT '',
+  published BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

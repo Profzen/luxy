@@ -245,18 +245,56 @@ async function run() {
 
   await client.query(
     `INSERT INTO site_settings (key, value)
-     VALUES ('hero', $1::jsonb)
+     VALUES ('site', $1::jsonb)
      ON CONFLICT (key) DO NOTHING`,
     [
       JSON.stringify({
-        title: 'Nouvelle Collection Montres & Souliers!',
-        subtitle:
-          'L’alliance de la précision horlogère et du confort sculptural. Découvrez nos duos emblématiques pensés pour un style fluide et organique.',
+        heroTag: 'Collection Signature LUXY',
+        heroTitle: 'Nouvelle Collection Montres & Souliers!',
+        heroDesc:
+          'L’alliance de la précision horlogère et du confort sculptural. Deux univers pensés pour cohabiter avec douceur, équilibre et allure.',
+        heroBgImage: '/images/karma-banner-bg.jpg',
+        heroShoeImage: '/images/karma-shoe-hero.png',
+        heroWatchImage: '/images/watch-cutout.png',
         dealTitle: 'Offre Exclusive Duo — Jusqu’à -25% !',
+        dealSubtitle:
+          'Profitez de tarifs atelier sur notre sélection Montres & Chaussures de la semaine.',
+        dealBgImage: '/images/shoe-espresso.jpg',
         dealEndsAt: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
+        duoBannerTitle: 'Pack Duo Luxy',
+        duoBannerText:
+          '1 Montre + 1 Paire de Souliers = -15% + Livraison Express & Écrin offerts.',
+        whatsappNumber: '22892026792',
       }),
     ]
   );
+
+  // Seed initial Duo Packs if empty
+  const { rows: duoCount } = await client.query('SELECT COUNT(*)::int AS c FROM duo_packs');
+  if (duoCount[0].c === 0) {
+    const { rows: watches } = await client.query(
+      "SELECT id, name FROM products WHERE category = 'montres' ORDER BY id ASC LIMIT 3"
+    );
+    const { rows: shoes } = await client.query(
+      "SELECT id, name FROM products WHERE category = 'chaussures' ORDER BY id ASC LIMIT 3"
+    );
+    const count = Math.min(watches.length, shoes.length);
+    for (let i = 0; i < count; i++) {
+      await client.query(
+        `INSERT INTO duo_packs (title, badge, watch_id, shoe_id, discount_percent, description, published)
+         VALUES ($1,$2,$3,$4,$5,$6,true)`,
+        [
+          `Pack Duo : ${watches[i].name.split(' ').slice(0, 2).join(' ')} × ${shoes[i].name.split(' ').slice(0, 2).join(' ')}`,
+          i === 0 ? 'Best-Seller Duo -15%' : 'Offre Atelier -15%',
+          watches[i].id,
+          shoes[i].id,
+          15,
+          'Ensemble harmonieux montre + paire de souliers livré dans un écrin offert.',
+        ]
+      );
+    }
+    if (count > 0) console.log(`Seeded ${count} initial duo packs.`);
+  }
 
   await client.end();
   console.log('Migration & seed complete.');

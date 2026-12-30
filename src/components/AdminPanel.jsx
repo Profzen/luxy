@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Database,
   Footprints,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -16,6 +17,7 @@ import {
   Plus,
   Radio,
   Search,
+  Settings,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -85,10 +87,43 @@ export default function AdminPanel({ onBackToStore }) {
 
   // Data state
   const [products, setProducts] = useState([]);
+  const [duoPacks, setDuoPacks] = useState([]);
   const [orders, setOrders] = useState([]);
   const [overview, setOverview] = useState(null);
   const [health, setHealth] = useState(null);
   const [aiStatus, setAiStatus] = useState(null);
+
+  // Duo Pack modal state
+  const [duoModalOpen, setDuoModalOpen] = useState(false);
+  const [duoForm, setDuoForm] = useState({
+    id: null,
+    title: '',
+    badge: 'Offre Duo -15%',
+    watch_id: '',
+    shoe_id: '',
+    discount_percent: 15,
+    custom_price: '',
+    description: '',
+    published: true,
+  });
+
+  // Site CMS settings state
+  const [siteForm, setSiteForm] = useState({
+    heroTag: 'Collection Signature LUXY',
+    heroTitle: 'Nouvelle Collection Montres & Souliers!',
+    heroDesc: '',
+    heroBgImage: '/images/karma-banner-bg.jpg',
+    heroShoeImage: '/images/karma-shoe-hero.png',
+    heroWatchImage: '/images/watch-cutout.png',
+    dealTitle: 'Offre Exclusive Duo — Jusqu’à -25% !',
+    dealSubtitle: '',
+    dealBgImage: '/images/shoe-espresso.jpg',
+    dealEndsAt: '',
+    duoBannerTitle: 'Pack Duo Luxy',
+    duoBannerText: '',
+    whatsappNumber: '22892026792',
+  });
+  const [savingSite, setSavingSite] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -175,27 +210,36 @@ export default function AdminPanel({ onBackToStore }) {
 
   const fetchAdminData = async () => {
     const headers = await getAuthHeaders();
-    const [pRes, oRes, ovRes] = await Promise.all([
+    const [pRes, dRes, oRes, ovRes, metaRes] = await Promise.all([
       fetch('/api/products?all=1', { headers }),
+      fetch('/api/duo-packs?all=1', { headers }),
       fetch('/api/orders', { headers }),
       fetch('/api/admin/overview', { headers }),
+      fetch('/api/storefront-meta'),
     ]);
     if (pRes.ok) setProducts(await pRes.json());
+    if (dRes.ok) setDuoPacks(await dRes.json());
     if (oRes.ok) setOrders(await oRes.json());
     if (ovRes.ok) setOverview(await ovRes.json());
+    if (metaRes.ok) {
+      const m = await metaRes.json();
+      if (m.settings?.site) {
+        setSiteForm((prev) => ({ ...prev, ...m.settings.site }));
+      }
+    }
   };
 
   useEffect(() => {
     if (session?.user && isAdmin) fetchAdminData();
   }, [session, isAdmin]);
 
-  // Lock background scroll when product modal or mobile sidebar is open
+  // Lock background scroll when product modal, duo modal or mobile sidebar is open
   useEffect(() => {
-    document.body.style.overflow = modalOpen || mobileMenuOpen ? 'hidden' : '';
+    document.body.style.overflow = modalOpen || duoModalOpen || mobileMenuOpen ? 'hidden' : '';
     return () => {
       document.body.style.overflow = '';
     };
-  }, [modalOpen, mobileMenuOpen]);
+  }, [modalOpen, duoModalOpen, mobileMenuOpen]);
 
   const handleToggleSidebar = () => {
     if (window.innerWidth <= 768) {
@@ -322,8 +366,7 @@ export default function AdminPanel({ onBackToStore }) {
     setModalOpen(true);
   };
 
-  const handleImageFile = async (e) => {
-    const file = e.target.files?.[0];
+  const uploadImageToField = async (file, onUrl) => {
     if (!file) return;
     setUploading(true);
     try {
@@ -341,12 +384,99 @@ export default function AdminPanel({ onBackToStore }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload échoué');
-      setForm((f) => ({ ...f, image_url: data.url }));
+      onUrl(data.url);
       notify('Image importée avec succès');
     } catch (err) {
       notify(`Erreur upload : ${err.message}`);
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleImageFile = async (e) => {
+    await uploadImageToField(e.target.files?.[0], (url) =>
+      setForm((f) => ({ ...f, image_url: url }))
+    );
+  };
+
+  const openCreateDuo = () => {
+    const firstWatch = products.find((p) => p.category === 'montres');
+    const firstShoe = products.find((p) => p.category === 'chaussures');
+    setDuoForm({
+      id: null,
+      title: '',
+      badge: 'Offre Duo -15%',
+      watch_id: firstWatch ? String(firstWatch.id) : '',
+      shoe_id: firstShoe ? String(firstShoe.id) : '',
+      discount_percent: 15,
+      custom_price: '',
+      description: 'Ensemble harmonieux montre + paire de souliers livré dans un écrin offert.',
+      published: true,
+    });
+    setDuoModalOpen(true);
+  };
+
+  const openEditDuo = (dp) => {
+    setDuoForm({
+      id: dp.id,
+      title: dp.title,
+      badge: dp.badge || 'Offre Duo -15%',
+      watch_id: String(dp.watch_id),
+      shoe_id: String(dp.shoe_id),
+      discount_percent: dp.discount_percent ?? 15,
+      custom_price: dp.custom_price ? String(dp.custom_price) : '',
+      description: dp.description || '',
+      published: dp.published !== false,
+    });
+    setDuoModalOpen(true);
+  };
+
+  const handleSaveDuo = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const headers = { 'Content-Type': 'application/json', ...(await getAuthHeaders()) };
+      const url = duoForm.id ? `/api/duo-packs/${duoForm.id}` : '/api/duo-packs';
+      const method = duoForm.id ? 'PUT' : 'POST';
+      const res = await fetch(url, { method, headers, body: JSON.stringify(duoForm) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erreur Pack Duo');
+      setDuoModalOpen(false);
+      notify(duoForm.id ? 'Pack Duo mis à jour' : 'Nouveau Pack Duo publié');
+      await fetchAdminData();
+    } catch (err) {
+      notify(`Erreur : ${err.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteDuo = async (id) => {
+    if (!window.confirm('Supprimer ce Pack Duo ?')) return;
+    const headers = await getAuthHeaders();
+    const res = await fetch(`/api/duo-packs/${id}`, { method: 'DELETE', headers });
+    if (res.ok) {
+      notify('Pack Duo supprimé');
+      fetchAdminData();
+    }
+  };
+
+  const handleSaveSiteSettings = async (e) => {
+    e.preventDefault();
+    setSavingSite(true);
+    try {
+      const headers = { 'Content-Type': 'application/json', ...(await getAuthHeaders()) };
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(siteForm),
+      });
+      if (!res.ok) throw new Error('Erreur sauvegarde réglages');
+      notify('Réglages du site et promotions enregistrés et publiés !');
+    } catch (err) {
+      notify(`Erreur : ${err.message}`);
+    } finally {
+      setSavingSite(false);
     }
   };
 
@@ -590,6 +720,8 @@ export default function AdminPanel({ onBackToStore }) {
   const tabLabels = {
     dashboard: 'Dashboard',
     products: 'Montres & Chaussures',
+    duos: 'Packs Duo',
+    site: 'Site & Promos',
     orders: 'Commandes',
     newsletter: 'Newsletter',
   };
@@ -690,6 +822,31 @@ export default function AdminPanel({ onBackToStore }) {
           >
             <Footprints size={18} />
             {(!collapsed || mobileMenuOpen) && <span>+ Poster Chaussure</span>}
+          </button>
+
+          <button
+            type="button"
+            className={`cui-nav-link ${tab === 'duos' ? 'is-active' : ''}`}
+            onClick={() => selectTab('duos')}
+          >
+            <Layers size={18} />
+            {(!collapsed || mobileMenuOpen) && (
+              <>
+                <span>Packs Duo</span>
+                <span className="cui-nav-badge" style={{ background: '#f9b115', color: '#171920' }}>
+                  {duoPacks.length}
+                </span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`cui-nav-link ${tab === 'site' ? 'is-active' : ''}`}
+            onClick={() => selectTab('site')}
+          >
+            <Settings size={18} />
+            {(!collapsed || mobileMenuOpen) && <span>Site &amp; Promos</span>}
           </button>
 
           {(!collapsed || mobileMenuOpen) && <div className="cui-nav-title">Ventes &amp; Clients</div>}
@@ -1258,6 +1415,240 @@ export default function AdminPanel({ onBackToStore }) {
             </div>
           )}
 
+          {/* DUO PACKS TAB */}
+          {tab === 'duos' && (
+            <div className="cui-card">
+              <div className="cui-card-header">
+                <span>Packs Duo Montre + Chaussure ({duoPacks.length})</span>
+                <button
+                  type="button"
+                  style={{ padding: '7px 14px', borderRadius: 6, background: '#5856d6', color: '#fff', fontSize: 12, fontWeight: 600 }}
+                  onClick={openCreateDuo}
+                >
+                  <Plus size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Créer un Pack Duo
+                </button>
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                {duoPacks.length === 0 ? (
+                  <p style={{ padding: 28, textAlign: 'center', color: 'var(--cui-muted)' }}>
+                    Aucun Pack Duo créé pour l’instant.
+                  </p>
+                ) : (
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Pack Duo</th>
+                        <th>Composition</th>
+                        <th>Prix Pack</th>
+                        <th>Statut</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {duoPacks.map((dp) => {
+                        const regular = Number(dp.watch?.price || 0) + Number(dp.shoe?.price || 0);
+                        const finalPrice = dp.custom_price
+                          ? Number(dp.custom_price)
+                          : Math.round(regular * (1 - (dp.discount_percent || 15) / 100));
+                        return (
+                          <tr key={dp.id}>
+                            <td>
+                              <div style={{ fontWeight: 600 }}>{dp.title}</div>
+                              <div style={{ fontSize: 11, color: 'var(--cui-muted)' }}>{dp.badge}</div>
+                            </td>
+                            <td>
+                              <div style={{ fontSize: 12 }}>⌚ {dp.watch?.name}</div>
+                              <div style={{ fontSize: 12 }}>👟 {dp.shoe?.name}</div>
+                            </td>
+                            <td>
+                              <strong>{finalPrice} €</strong>
+                              <span style={{ marginLeft: 6, fontSize: 12, color: '#aaa', textDecoration: 'line-through' }}>
+                                {regular} €
+                              </span>
+                            </td>
+                            <td>
+                              <span
+                                className="status-pill"
+                                style={{
+                                  background: dp.published ? 'rgba(27,158,62,0.15)' : 'rgba(107,119,133,0.15)',
+                                  color: dp.published ? '#1b9e3e' : '#6b7785',
+                                }}
+                              >
+                                {dp.published ? 'Publié' : 'Brouillon'}
+                              </span>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="page-btn"
+                                  style={{ minWidth: 32, height: 32, padding: 0 }}
+                                  onClick={() => openEditDuo(dp)}
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="page-btn"
+                                  style={{ minWidth: 32, height: 32, padding: 0, color: '#e55353', borderColor: '#fecaca' }}
+                                  onClick={() => handleDeleteDuo(dp.id)}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* SITE & PROMOS CMS TAB */}
+          {tab === 'site' && (
+            <form onSubmit={handleSaveSiteSettings} className="cui-card">
+              <div className="cui-card-header">
+                <span>Personnalisation du Site, Hero &amp; Promotions</span>
+                <button
+                  type="submit"
+                  disabled={savingSite}
+                  style={{ padding: '8px 18px', borderRadius: 6, background: '#5856d6', color: '#fff', fontSize: 12, fontWeight: 600 }}
+                >
+                  {savingSite ? 'Enregistrement…' : 'Enregistrer tout'}
+                </button>
+              </div>
+              <div className="cui-card-body" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+                {/* Hero Settings */}
+                <div>
+                  <h5 style={{ fontSize: 15, marginBottom: 12 }}>1. Section Hero (Accueil)</h5>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Sur-titre Hero</label>
+                      <input className="admin-input" value={siteForm.heroTag} onChange={(e) => setSiteForm((s) => ({ ...s, heroTag: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Titre Principal Hero</label>
+                      <input className="admin-input" value={siteForm.heroTitle} onChange={(e) => setSiteForm((s) => ({ ...s, heroTitle: e.target.value }))} />
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 10 }}>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Texte Hero</label>
+                    <textarea rows={2} className="admin-textarea" value={siteForm.heroDesc} onChange={(e) => setSiteForm((s) => ({ ...s, heroDesc: e.target.value }))} />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginTop: 12 }}>
+                    {[
+                      { key: 'heroBgImage', label: 'Image de fond Hero' },
+                      { key: 'heroShoeImage', label: 'Image Chaussure Hero (PNG)' },
+                      { key: 'heroWatchImage', label: 'Image Montre Hero (PNG)' },
+                    ].map((field) => (
+                      <div key={field.key} style={{ border: '1px solid var(--cui-border)', borderRadius: 8, padding: 10 }}>
+                        <div style={{ fontSize: 11, fontWeight: 600, marginBottom: 6 }}>{field.label}</div>
+                        <img
+                          src={siteForm[field.key]}
+                          alt={field.label}
+                          style={{ width: '100%', height: 90, objectFit: 'contain', background: '#f5f6fa', borderRadius: 6, marginBottom: 8 }}
+                        />
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <input
+                            className="admin-input"
+                            style={{ fontSize: 12, padding: '6px 8px' }}
+                            value={siteForm[field.key]}
+                            onChange={(e) => setSiteForm((s) => ({ ...s, [field.key]: e.target.value }))}
+                          />
+                          <label className="page-btn" style={{ cursor: 'pointer', flexShrink: 0 }}>
+                            <Upload size={13} />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              hidden
+                              onChange={(e) =>
+                                uploadImageToField(e.target.files?.[0], (url) =>
+                                  setSiteForm((s) => ({ ...s, [field.key]: url }))
+                                )
+                              }
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Exclusive Promo & Countdown */}
+                <div style={{ borderTop: '1px solid var(--cui-border)', paddingTop: 18 }}>
+                  <h5 style={{ fontSize: 15, marginBottom: 12 }}>2. Section Offre Exclusive &amp; Compte à rebours</h5>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Titre Offre Exclusive</label>
+                      <input className="admin-input" value={siteForm.dealTitle} onChange={(e) => setSiteForm((s) => ({ ...s, dealTitle: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Fin du compte à rebours</label>
+                      <input
+                        type="datetime-local"
+                        className="admin-input"
+                        value={siteForm.dealEndsAt ? siteForm.dealEndsAt.slice(0, 16) : ''}
+                        onChange={(e) =>
+                          setSiteForm((s) => ({
+                            ...s,
+                            dealEndsAt: e.target.value ? new Date(e.target.value).toISOString() : '',
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Sous-titre Offre</label>
+                      <input className="admin-input" value={siteForm.dealSubtitle} onChange={(e) => setSiteForm((s) => ({ ...s, dealSubtitle: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Image de fond Offre Exclusive</label>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <input className="admin-input" value={siteForm.dealBgImage} onChange={(e) => setSiteForm((s) => ({ ...s, dealBgImage: e.target.value }))} />
+                        <label className="page-btn" style={{ cursor: 'pointer', flexShrink: 0 }}>
+                          <Upload size={13} />
+                          <input
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={(e) =>
+                              uploadImageToField(e.target.files?.[0], (url) =>
+                                setSiteForm((s) => ({ ...s, dealBgImage: url }))
+                              )
+                            }
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pack Duo Banner & WhatsApp */}
+                <div style={{ borderTop: '1px solid var(--cui-border)', paddingTop: 18 }}>
+                  <h5 style={{ fontSize: 15, marginBottom: 12 }}>3. Bannière Pack Duo &amp; Contact WhatsApp</h5>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Titre Bannière Pack Duo</label>
+                      <input className="admin-input" value={siteForm.duoBannerTitle} onChange={(e) => setSiteForm((s) => ({ ...s, duoBannerTitle: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 600 }}>Numéro WhatsApp commandes (sans +)</label>
+                      <input className="admin-input" value={siteForm.whatsappNumber} onChange={(e) => setSiteForm((s) => ({ ...s, whatsappNumber: e.target.value }))} />
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 10 }}>
+                    <label style={{ fontSize: 12, fontWeight: 600 }}>Texte Bannière Pack Duo</label>
+                    <input className="admin-input" value={siteForm.duoBannerText} onChange={(e) => setSiteForm((s) => ({ ...s, duoBannerText: e.target.value }))} />
+                  </div>
+                </div>
+              </div>
+            </form>
+          )}
+
           {/* PAGINATED ORDERS TABLE */}
           {tab === 'orders' && (
             <div className="cui-card">
@@ -1381,6 +1772,125 @@ export default function AdminPanel({ onBackToStore }) {
           <span>Espace de gestion boutique</span>
         </footer>
       </div>
+
+      {/* CREATE / EDIT DUO PACK MODAL */}
+      {duoModalOpen && (
+        <>
+          <div className="backdrop" onClick={() => setDuoModalOpen(false)} />
+          <div className="modal-box" style={{ width: 'min(540px, 94vw)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h3 style={{ fontSize: 20 }}>
+                {duoForm.id ? 'Modifier le Pack Duo' : 'Créer un Pack Duo Montre + Chaussure'}
+              </h3>
+              <button type="button" onClick={() => setDuoModalOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveDuo} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <input
+                required
+                className="admin-input"
+                placeholder="Titre du Pack (ex. Pack Duo Solis × Dune)"
+                value={duoForm.title}
+                onChange={(e) => setDuoForm((f) => ({ ...f, title: e.target.value }))}
+              />
+              <input
+                className="admin-input"
+                placeholder="Badge promo (ex. Offre Duo -15%)"
+                value={duoForm.badge}
+                onChange={(e) => setDuoForm((f) => ({ ...f, badge: e.target.value }))}
+              />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Montre *</label>
+                  <select
+                    required
+                    className="admin-select"
+                    value={duoForm.watch_id}
+                    onChange={(e) => setDuoForm((f) => ({ ...f, watch_id: e.target.value }))}
+                  >
+                    <option value="">Choisir une montre</option>
+                    {products
+                      .filter((p) => p.category === 'montres')
+                      .map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} ({Number(w.price)} €)
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Chaussure *</label>
+                  <select
+                    required
+                    className="admin-select"
+                    value={duoForm.shoe_id}
+                    onChange={(e) => setDuoForm((f) => ({ ...f, shoe_id: e.target.value }))}
+                  >
+                    <option value="">Choisir une chaussure</option>
+                    {products
+                      .filter((p) => p.category === 'chaussures')
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({Number(s.price)} €)
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Remise (%)</label>
+                  <input
+                    type="number"
+                    className="admin-input"
+                    value={duoForm.discount_percent}
+                    onChange={(e) => setDuoForm((f) => ({ ...f, discount_percent: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Ou prix fixe (€, optionnel)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className="admin-input"
+                    placeholder="Auto selon remise"
+                    value={duoForm.custom_price}
+                    onChange={(e) => setDuoForm((f) => ({ ...f, custom_price: e.target.value }))}
+                  />
+                </div>
+              </div>
+              <textarea
+                rows={2}
+                className="admin-textarea"
+                placeholder="Description du pack duo"
+                value={duoForm.description}
+                onChange={(e) => setDuoForm((f) => ({ ...f, description: e.target.value }))}
+              />
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={duoForm.published}
+                  onChange={(e) => setDuoForm((f) => ({ ...f, published: e.target.checked }))}
+                />
+                Publié sur la page Packs Duo
+              </label>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 6 }}>
+                <button type="button" className="outline-btn" onClick={() => setDuoModalOpen(false)}>
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  style={{ height: 42, padding: '0 22px', borderRadius: 6, background: '#5856d6', color: '#fff', fontWeight: 600 }}
+                >
+                  {saving ? 'Enregistrement…' : 'Enregistrer le Pack'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </>
+      )}
 
       {/* CREATE / EDIT PRODUCT MODAL */}
       {modalOpen && (

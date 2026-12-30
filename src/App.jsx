@@ -47,7 +47,8 @@ function readLS(key, fallback) {
   }
 }
 
-function buildWhatsAppUrl({ orderNumber, customerName, phone, address, city, note, items, total }) {
+function buildWhatsAppUrl({ whatsappNumber, orderNumber, customerName, phone, address, city, note, items, total }) {
+  const targetNum = (whatsappNumber || WHATSAPP_NUMBER).replace(/[^0-9]/g, '') || WHATSAPP_NUMBER;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const lines = [
     `Bonjour LUXY ! Je souhaite confirmer ma commande *${orderNumber}* :`,
@@ -64,7 +65,7 @@ function buildWhatsAppUrl({ orderNumber, customerName, phone, address, city, not
   if (note?.trim()) {
     lines.push(`Message : ${note.trim()}`);
   }
-  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
+  return `https://wa.me/${targetNum}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
 
 const HERO_SLIDES = [
@@ -167,6 +168,8 @@ function Storefront({ activePath, onNavigate }) {
   const [page, setPage] = useState(1);
   const [duoPage, setDuoPage] = useState(1);
   const [duoSizes, setDuoSizes] = useState({});
+  const [cardSizes, setCardSizes] = useState({});
+  const [dbDuoPacks, setDbDuoPacks] = useState([]);
   const PAGE_SIZE = 4;
   const [focus3DMode, setFocus3DMode] = useState('watch');
 
@@ -211,7 +214,9 @@ function Storefront({ activePath, onNavigate }) {
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterDone, setNewsletterDone] = useState(false);
 
-  const countdown = useCountdown(meta.settings?.hero?.dealEndsAt);
+  const siteCfg = meta.settings?.site || {};
+  const activeWhatsapp = siteCfg.whatsappNumber || WHATSAPP_NUMBER;
+  const countdown = useCountdown(siteCfg.dealEndsAt || meta.settings?.hero?.dealEndsAt);
 
   useEffect(() => {
     const onScroll = () => setSticky(window.scrollY > 45);
@@ -255,6 +260,13 @@ function Storefront({ activePath, onNavigate }) {
     fetch('/api/storefront-meta')
       .then((r) => r.json())
       .then((d) => setMeta(d))
+      .catch(() => {});
+
+    fetch('/api/duo-packs')
+      .then((r) => r.json())
+      .then((rows) => {
+        if (Array.isArray(rows)) setDbDuoPacks(rows);
+      })
       .catch(() => {});
 
     if (realtimeClient) {
@@ -504,6 +516,7 @@ function Storefront({ activePath, onNavigate }) {
       if (!res.ok) throw new Error(data.error || 'Erreur commande');
 
       const waLink = buildWhatsAppUrl({
+        whatsappNumber: activeWhatsapp,
         orderNumber: data.order_number,
         customerName: orderForm.customer_name,
         phone: orderForm.customer_phone,
@@ -586,7 +599,19 @@ function Storefront({ activePath, onNavigate }) {
     }
   };
 
-  const slide = HERO_SLIDES[heroIdx];
+  const dynamicSlides = useMemo(() => {
+    const first = {
+      ...HERO_SLIDES[0],
+      tag: siteCfg.heroTag || HERO_SLIDES[0].tag,
+      title: siteCfg.heroTitle || HERO_SLIDES[0].title,
+      desc: siteCfg.heroDesc || HERO_SLIDES[0].desc,
+      shoeImg: siteCfg.heroShoeImage || HERO_SLIDES[0].shoeImg,
+      watchImg: siteCfg.heroWatchImage || HERO_SLIDES[0].watchImg,
+    };
+    return [first, HERO_SLIDES[1]];
+  }, [siteCfg]);
+
+  const slide = dynamicSlides[heroIdx] || dynamicSlides[0];
   const featuredDeal = dealProducts[0] || products[0];
 
   // Active subpage detection
@@ -610,8 +635,25 @@ function Storefront({ activePath, onNavigate }) {
     safeColPage * PAGE_SIZE
   );
 
-  // Curated Watch + Shoe Duo Packs (-15% bundle discount)
+  // Use live admin-managed Duo Packs from database (fallback to curated pairs if none yet)
   const duoPacks = useMemo(() => {
+    if (dbDuoPacks.length > 0) {
+      return dbDuoPacks.map((dp) => {
+        const regular = Number(dp.watch?.price || 0) + Number(dp.shoe?.price || 0);
+        const packPrice = dp.custom_price
+          ? Number(dp.custom_price)
+          : Math.round(regular * (1 - (dp.discount_percent || 15) / 100));
+        return {
+          id: `db-duo-${dp.id}`,
+          title: dp.title,
+          badge: dp.badge || `Offre Duo -${dp.discount_percent || 15}%`,
+          watch: dp.watch,
+          shoe: dp.shoe,
+          regularPrice: regular,
+          packPrice,
+        };
+      });
+    }
     const watches = products.filter((p) => p.category === 'montres');
     const shoes = products.filter((p) => p.category === 'chaussures');
     const pairs = [];
@@ -631,7 +673,7 @@ function Storefront({ activePath, onNavigate }) {
       });
     });
     return pairs;
-  }, [products]);
+  }, [dbDuoPacks, products]);
 
   const DUO_PAGE_SIZE = 4;
   const duoTotalPages = Math.max(1, Math.ceil(duoPacks.length / DUO_PAGE_SIZE));
@@ -654,10 +696,20 @@ function Storefront({ activePath, onNavigate }) {
     );
   };
 
+  const getShoeSizes = (p) =>
+    Array.isArray(p?.specs?.sizes) && p.specs.sizes.length > 0
+      ? p.specs.sizes
+      : ['39', '40', '41', '42', '43', '44'];
+
+  const getChosenSize = (p) => cardSizes[p.id] || getShoeSizes(p)[2] || getShoeSizes(p)[0] || '42';
+
   const renderProductCard = (p) => {
     const liked = wishlist.includes(p.id);
     const compared = compareIds.includes(p.id);
     const isCutout = (p.image_url || '').endsWith('.png');
+    const isShoe = p.category === 'chaussures';
+    const sizes = isShoe ? getShoeSizes(p) : [];
+    const activeSz = isShoe ? getChosenSize(p) : '';
     return (
       <div key={p.id} className="product-card">
         <div className={`product-media ${isCutout ? 'is-cutout' : ''}`}>
@@ -678,7 +730,7 @@ function Storefront({ activePath, onNavigate }) {
             <button
               type="button"
               className="stylish-circle-btn"
-              onClick={() => addToCart(p)}
+              onClick={() => addToCart(p, isShoe ? `Pointure ${activeSz}` : '')}
               title="Ajouter au panier"
               aria-label="Ajouter au panier"
             >
@@ -689,7 +741,7 @@ function Storefront({ activePath, onNavigate }) {
               className="stylish-circle-btn"
               onClick={() => {
                 setQuickView(p);
-                setSelectedSize(p.specs?.sizes?.[2] || '42');
+                setSelectedSize(activeSz || '42');
               }}
               title="Aperçu rapide"
               aria-label="Aperçu rapide"
@@ -718,7 +770,7 @@ function Storefront({ activePath, onNavigate }) {
                 style={{ textAlign: 'left', fontWeight: 600, fontSize: 14, textTransform: 'uppercase' }}
                 onClick={() => {
                   setQuickView(p);
-                  setSelectedSize(p.specs?.sizes?.[2] || '42');
+                  setSelectedSize(activeSz || '42');
                 }}
               >
                 {p.name}
@@ -731,6 +783,20 @@ function Storefront({ activePath, onNavigate }) {
               <span className="product-price-old">{Number(p.old_price).toFixed(2)} €</span>
             )}
           </div>
+          {isShoe && (
+            <div className="card-sizes-row" aria-label="Choisir la pointure">
+              {sizes.slice(0, 6).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  className={`card-size-pill ${activeSz === sz ? 'is-selected' : ''}`}
+                  onClick={() => setCardSizes((prev) => ({ ...prev, [p.id]: sz }))}
+                >
+                  {sz}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -1142,6 +1208,11 @@ function Storefront({ activePath, onNavigate }) {
       {/* 2. KARMA HERO BANNER (EXACT CAPTURE 1 GEOMETRY + TRANSPARENT WATCH) */}
       <section
         className="karma-hero"
+        style={
+          siteCfg.heroBgImage
+            ? { backgroundImage: `url('${siteCfg.heroBgImage}')` }
+            : undefined
+        }
         onMouseMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setMouseOffset({
@@ -1206,7 +1277,7 @@ function Storefront({ activePath, onNavigate }) {
               transition={{ duration: 0.65, delay: 0.1 }}
             >
               <img
-                src="/images/watch-cutout.png"
+                src={slide.watchImg || '/images/watch-cutout.png'}
                 alt="Montre Luxy"
               />
             </motion.div>
@@ -1478,9 +1549,18 @@ function Storefront({ activePath, onNavigate }) {
 
       {/* 7. KARMA EXCLUSIVE HOT DEAL 50/50 SPLIT + LIVE COUNTDOWN */}
       <section id="offre-exclusive" className="exclusive-split">
-        <div className="exclusive-left">
-          <h2>{meta.settings?.hero?.dealTitle || 'Offre Exclusive Duo — Bientôt Terminée !'}</h2>
-          <p>Profitez de tarifs atelier sur notre sélection Montres &amp; Chaussures de la semaine.</p>
+        <div
+          className="exclusive-left"
+          style={
+            siteCfg.dealBgImage
+              ? {
+                  backgroundImage: `linear-gradient(rgba(18, 20, 26, 0.72), rgba(18, 20, 26, 0.78)), url('${siteCfg.dealBgImage}')`,
+                }
+              : undefined
+          }
+        >
+          <h2>{siteCfg.dealTitle || 'Offre Exclusive Duo — Bientôt Terminée !'}</h2>
+          <p>{siteCfg.dealSubtitle || 'Profitez de tarifs atelier sur notre sélection Montres & Chaussures de la semaine.'}</p>
           <div className="countdown-box">
             <div className="countdown-cell">
               <strong>{String(countdown.days).padStart(2, '0')}</strong>
@@ -1523,13 +1603,34 @@ function Storefront({ activePath, onNavigate }) {
                   </span>
                 )}
               </div>
-              <h4 style={{ fontSize: 20, marginBottom: 20, textTransform: 'uppercase' }}>
+              <h4 style={{ fontSize: 20, marginBottom: 14, textTransform: 'uppercase' }}>
                 {featuredDeal.name}
               </h4>
+              {featuredDeal.category === 'chaussures' && (
+                <div className="card-sizes-row" style={{ justifyContent: 'center', marginBottom: 18 }}>
+                  {getShoeSizes(featuredDeal).map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      className={`card-size-pill ${getChosenSize(featuredDeal) === sz ? 'is-selected' : ''}`}
+                      onClick={() => setCardSizes((prev) => ({ ...prev, [featuredDeal.id]: sz }))}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 className="karma-add-bag"
-                onClick={() => addToCart(featuredDeal)}
+                onClick={() =>
+                  addToCart(
+                    featuredDeal,
+                    featuredDeal.category === 'chaussures'
+                      ? `Pointure ${getChosenSize(featuredDeal)}`
+                      : ''
+                  )
+                }
               >
                 <span className="karma-add-bag-circle">
                   <ShoppingBag size={18} />
@@ -1580,9 +1681,9 @@ function Storefront({ activePath, onNavigate }) {
               <span style={{ fontSize: 11, letterSpacing: '0.14em', textTransform: 'uppercase' }}>
                 Édition Limitée
               </span>
-              <h4>Pack Duo Luxy</h4>
+              <h4>{siteCfg.duoBannerTitle || 'Pack Duo Luxy'}</h4>
               <p style={{ color: 'rgba(255,255,255,0.9)', fontSize: 13 }}>
-                1 Montre + 1 Paire de Souliers = -15% + Livraison Express &amp; Écrin offerts.
+                {siteCfg.duoBannerText || '1 Montre + 1 Paire de Souliers = -15% + Livraison Express & Écrin offerts.'}
               </p>
               <button
                 type="button"
@@ -1885,14 +1986,31 @@ function Storefront({ activePath, onNavigate }) {
                     <div style={{ fontWeight: 600, color: 'var(--karma-orange)', marginBottom: 8 }}>
                       {Number(cp.price).toFixed(2)} €
                     </div>
-                    <p style={{ fontSize: 12, marginBottom: 12 }}>{cp.description}</p>
+                    <p style={{ fontSize: 12, marginBottom: 10 }}>{cp.description}</p>
+                    {cp.category === 'chaussures' && (
+                      <div className="card-sizes-row" style={{ marginBottom: 12 }}>
+                        {getShoeSizes(cp).map((sz) => (
+                          <button
+                            key={sz}
+                            type="button"
+                            className={`card-size-pill ${getChosenSize(cp) === sz ? 'is-selected' : ''}`}
+                            onClick={() => setCardSizes((prev) => ({ ...prev, [cp.id]: sz }))}
+                          >
+                            {sz}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <button
                       type="button"
                       className="primary-btn"
                       style={{ width: '100%', height: 36, fontSize: 11 }}
                       onClick={() => {
                         setCompareOpen(false);
-                        addToCart(cp);
+                        addToCart(
+                          cp,
+                          cp.category === 'chaussures' ? `Pointure ${getChosenSize(cp)}` : ''
+                        );
                       }}
                     >
                       Ajouter au panier

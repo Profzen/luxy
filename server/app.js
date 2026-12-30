@@ -529,6 +529,110 @@ app.patch('/api/orders/:id', async (c) => {
   return c.json(rows[0]);
 });
 
+// ---------------- DUO PACKS CRUD ----------------
+app.get('/api/duo-packs', async (c) => {
+  const includeAll = c.req.query('all') === '1';
+  const where = includeAll ? '' : 'WHERE dp.published = true';
+  const { rows } = await pool.query(`
+    SELECT dp.*,
+           row_to_json(w.*) AS watch,
+           row_to_json(s.*) AS shoe
+    FROM duo_packs dp
+    JOIN products w ON w.id = dp.watch_id
+    JOIN products s ON s.id = dp.shoe_id
+    ${where}
+    ORDER BY dp.id DESC
+  `);
+  return c.json(rows);
+});
+
+app.post('/api/duo-packs', async (c) => {
+  const auth = await requireAdmin(c);
+  if (auth.error) return auth.error;
+  const body = await c.req.json();
+  if (!body.title || !body.watch_id || !body.shoe_id) {
+    return c.json({ error: 'Titre, montre et chaussure requis.' }, 400);
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO duo_packs (title, badge, watch_id, shoe_id, discount_percent, custom_price, description, published)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     RETURNING *`,
+    [
+      String(body.title).trim(),
+      String(body.badge || 'Offre Duo -15%').trim(),
+      Number(body.watch_id),
+      Number(body.shoe_id),
+      Number.isFinite(Number(body.discount_percent)) ? Number(body.discount_percent) : 15,
+      body.custom_price !== undefined && body.custom_price !== '' && body.custom_price !== null
+        ? Number(body.custom_price)
+        : null,
+      String(body.description || '').trim(),
+      body.published !== false,
+    ]
+  );
+  return c.json(rows[0], 201);
+});
+
+app.put('/api/duo-packs/:id', async (c) => {
+  const auth = await requireAdmin(c);
+  if (auth.error) return auth.error;
+  const id = Number(c.req.param('id'));
+  const body = await c.req.json();
+  const { rows } = await pool.query(
+    `UPDATE duo_packs
+     SET title = COALESCE($1, title),
+         badge = COALESCE($2, badge),
+         watch_id = COALESCE($3, watch_id),
+         shoe_id = COALESCE($4, shoe_id),
+         discount_percent = COALESCE($5, discount_percent),
+         custom_price = $6,
+         description = COALESCE($7, description),
+         published = COALESCE($8, published)
+     WHERE id = $9
+     RETURNING *`,
+    [
+      body.title ?? null,
+      body.badge ?? null,
+      body.watch_id ? Number(body.watch_id) : null,
+      body.shoe_id ? Number(body.shoe_id) : null,
+      body.discount_percent !== undefined ? Number(body.discount_percent) : null,
+      body.custom_price !== undefined && body.custom_price !== '' && body.custom_price !== null
+        ? Number(body.custom_price)
+        : null,
+      body.description ?? null,
+      body.published !== undefined ? Boolean(body.published) : null,
+      id,
+    ]
+  );
+  if (!rows[0]) return c.json({ error: 'Pack Duo introuvable.' }, 404);
+  return c.json(rows[0]);
+});
+
+app.delete('/api/duo-packs/:id', async (c) => {
+  const auth = await requireAdmin(c);
+  if (auth.error) return auth.error;
+  const id = Number(c.req.param('id'));
+  const { rows } = await pool.query(`DELETE FROM duo_packs WHERE id = $1 RETURNING id`, [id]);
+  if (!rows[0]) return c.json({ error: 'Pack Duo introuvable.' }, 404);
+  return c.json({ deleted: true, id });
+});
+
+// ---------------- SITE SETTINGS CMS ----------------
+app.put('/api/settings', async (c) => {
+  const auth = await requireAdmin(c);
+  if (auth.error) return auth.error;
+  const body = await c.req.json();
+  const { rows } = await pool.query(
+    `INSERT INTO site_settings (key, value, updated_at)
+     VALUES ('site', $1::jsonb, now())
+     ON CONFLICT (key)
+     DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+     RETURNING key, value, updated_at`,
+    [JSON.stringify(body)]
+  );
+  return c.json(rows[0]);
+});
+
 // ---------------- REVIEWS, FAQS, NEWSLETTER, SETTINGS ----------------
 app.get('/api/storefront-meta', async (c) => {
   const [reviewsRes, faqsRes, settingsRes] = await Promise.all([
