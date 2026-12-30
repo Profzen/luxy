@@ -693,25 +693,25 @@ img {
   gap: 26px;
 }
 
-/* Karma + Bloom hybrid product card */
+/* Exact Karma Product Card (4 circular #828bb2 action icons) */
 .product-card {
-  background: #fff;
-  border: 1px solid #efefef;
-  border-radius: 12px;
-  overflow: hidden;
-  transition: transform 0.35s var(--ease-soft), box-shadow 0.35s var(--ease-soft);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  transition: transform 0.35s var(--ease-soft);
 }
 
 .product-card:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.14);
+  transform: translateY(-3px);
 }
 
 .product-media {
   position: relative;
   aspect-ratio: 1 / 1;
-  background: #f5f5fa;
+  background: #828bb2;
   overflow: hidden;
+  margin-bottom: 16px;
 }
 
 .product-media img {
@@ -719,6 +719,11 @@ img {
   height: 100%;
   object-fit: cover;
   transition: transform 0.55s var(--ease-soft);
+}
+
+.product-media.is-cutout img {
+  object-fit: contain;
+  padding: 18px;
 }
 
 .product-card:hover .product-media img {
@@ -729,8 +734,8 @@ img {
   position: absolute;
   top: 12px;
   left: 12px;
-  padding: 4px 10px;
-  border-radius: 50px;
+  padding: 3px 10px;
+  border-radius: 4px;
   background: var(--karma-grad);
   color: #fff;
   font-family: 'Poppins', sans-serif;
@@ -740,142 +745,254 @@ img {
   z-index: 2;
 }
 
-/* Bloom frosted wishlist button */
-.bloom-wish-btn {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 3;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.86);
-  backdrop-filter: blur(8px);
-  color: var(--karma-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  transform: translateY(-4px);
-  transition: all 0.25s ease;
-}
-
-.product-card:hover .bloom-wish-btn,
-.bloom-wish-btn.is-liked {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.bloom-wish-btn.is-liked {
-  color: #ef4444;
-}
-
-/* Bloom Quick View overlay */
-.bloom-quickview-veil {
-  position: absolute;
-  inset: 0;
-  background: rgba(255, 255, 255, 0.52);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  transition: opacity 0.28s ease;
-  z-index: 2;
-}
-
-.product-card:hover .bloom-quickview-veil {
-  opacity: 1;
-}
-
-.bloom-quickview-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 18px;
-  border-radius: 50px;
-  background: var(--karma-grad);
-  color: #fff;
-  font-family: 'Poppins', sans-serif;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  box-shadow: 0 8px 20px rgba(255, 108, 0, 0.35);
-}
-
 .product-info {
-  padding: 16px;
-}
-
-.product-cat-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--karma-slate);
-  margin-bottom: 4px;
+  padding: 0 2px;
 }
 
 .product-info h6 {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  margin-bottom: 8px;
-  white-space: nowrap;
+  text-transform: uppercase;
+  line-height: 1.4;
+  min-height: 40px;
+  margin-bottom: 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .product-price-row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 12px;
   margin-bottom: 14px;
 }
 
 .product-price-now {
   font-family: 'Poppins', sans-serif;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--karma-ink);
 }
 
 .product-price-old {
   font-size: 13px;
-  color: #bbbbbb;
+  color: #cccccc;
   text-decoration: line-through;
 }
 
-/* Karma action row */
-.karma-prd-actions {
+/* Exact Karma 4-circle expanding hover bar */
+.karma-icon-bar {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: nowrap;
 }
 
-.karma-circle-action {
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 50px;
-  background: var(--karma-slate);
-  color: #fff;
+.karma-social-info {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-family: 'Poppins', sans-serif;
-  font-size: 11px;
-  font-weight: 500;
-  text-transform: uppercase;
-  transition: background 0.25s ease, transform 0.25s ease;
+  height: 32px;
+  min-width: 32px;
+  max-width: 32px;
+  padding: 0;
+  border-radius: 50px;
+  background: #828bb2;
+  color: #ffffff;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width 0.35s var(--ease-soft), background 0.3s ease, padding 0.3s ease;
 }
 
-.karma-circle-action:hover {
+.karma-social-info .karma-icon-circle {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.karma-social-info .karma-hover-text {
+  font-family: 'Poppins', sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding-right: 12px;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.karma-social-info:hover,
+.karma-social-info.is-active {
+  max-width: 135px;
   background: var(--karma-grad);
+}
+
+.karma-social-info:hover .karma-hover-text {
+  opacity: 1;
+}
+
+/* Centered Cart Modal (matching user reference screenshot 1) */
+.cart-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(540px, 94vw);
+  max-height: 88vh;
+  background: #ffffff;
+  border-radius: 10px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.cart-modal-head {
+  padding: 20px 26px;
+  border-bottom: 1px solid #eeeeee;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cart-modal-head h3 {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--karma-ink);
+}
+
+.cart-modal-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 26px;
+}
+
+.cart-modal-row {
+  display: grid;
+  grid-template-columns: 78px 1fr auto;
+  gap: 18px;
+  padding: 18px 0;
+  border-bottom: 1px solid #eeeeee;
+  align-items: center;
+}
+
+.cart-modal-row:last-child {
+  border-bottom: none;
+}
+
+.cart-modal-thumb {
+  width: 78px;
+  height: 78px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #f5f5fa;
+}
+
+.cart-qty-box {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 10px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid #e6e6e6;
+}
+
+.cart-qty-box button {
+  width: 34px;
+  height: 32px;
+  background: #f7f7f9;
+  color: var(--karma-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s ease;
+}
+
+.cart-qty-box button:hover {
+  background: #ececf2;
+}
+
+.cart-qty-box span {
+  min-width: 38px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--karma-ink);
+  border-left: 1px solid #e6e6e6;
+  border-right: 1px solid #e6e6e6;
+}
+
+.cart-modal-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  align-self: stretch;
+  padding: 2px 0;
+}
+
+.cart-modal-subtotal {
+  padding: 18px 26px;
+  border-top: 1px solid #eeeeee;
+  border-bottom: 1px solid #eeeeee;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  color: var(--karma-ink);
+}
+
+.cart-modal-foot {
+  padding: 20px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.cart-btn-view {
+  height: 42px;
+  padding: 0 24px;
+  border-radius: 4px;
+  background: var(--karma-grad);
+  color: #ffffff;
+  font-family: 'Poppins', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.cart-btn-view:hover {
+  opacity: 0.92;
   transform: translateY(-1px);
 }
 
-.karma-circle-action--primary {
-  flex: 1;
-  justify-content: center;
-  background: var(--karma-grad);
+.cart-btn-checkout {
+  height: 42px;
+  padding: 0 24px;
+  border-radius: 4px;
+  background: #ffffff;
+  border: 1px solid #dcdcdc;
+  color: var(--karma-ink);
+  font-family: 'Poppins', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.cart-btn-checkout:hover {
+  border-color: var(--karma-orange);
+  color: var(--karma-orange);
 }
 
 /* ================= WATCH TEMPLATE 3-COL 3D FOCUS ================= */

@@ -12,6 +12,7 @@ import {
   Footprints,
   Headphones,
   Heart,
+  Maximize2,
   Minus,
   Plus,
   RefreshCw,
@@ -94,6 +95,8 @@ function Storefront({ onOpenAdmin }) {
   const [meta, setMeta] = useState({ reviews: [], faqs: [], settings: {} });
 
   const [wishlist, setWishlist] = useState([]);
+  const [compareIds, setCompareIds] = useState([]);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [quickView, setQuickView] = useState(null);
   const [selectedSize, setSelectedSize] = useState('42');
 
@@ -204,6 +207,18 @@ function Storefront({ onOpenAdmin }) {
 
   const toggleWish = (id) => {
     setWishlist((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleCompare = (id) => {
+    setCompareIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev.slice(-2), id];
+      if (next.length > 0) setCompareOpen(true);
+      return next;
+    });
+  };
+
+  const removeFromCart = (key) => {
+    setCart((prev) => prev.filter((i) => i.key !== key));
   };
 
   const cartCount = cart.reduce((s, i) => s + i.qty, 0);
@@ -600,62 +615,82 @@ function Storefront({ onOpenAdmin }) {
           <div className="karma-product-grid">
             {filteredProducts.map((p) => {
               const liked = wishlist.includes(p.id);
+              const compared = compareIds.includes(p.id);
+              const isCutout = (p.image_url || '').endsWith('.png');
               return (
                 <div key={p.id} className="product-card">
-                  <div className="product-media">
+                  <div
+                    className={`product-media ${isCutout ? 'is-cutout' : ''}`}
+                    onClick={() => {
+                      setQuickView(p);
+                      setSelectedSize(p.specs?.sizes?.[2] || '42');
+                    }}
+                    style={{ cursor: 'pointer' }}
+                  >
                     {p.tag && <span className="product-pill-tag">{p.tag}</span>}
-                    <button
-                      type="button"
-                      className={`bloom-wish-btn ${liked ? 'is-liked' : ''}`}
-                      onClick={() => toggleWish(p.id)}
-                      aria-label="Ajouter aux favoris"
-                    >
-                      <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
-                    </button>
                     <img src={p.image_url} alt={p.name} />
-                    <div className="bloom-quickview-veil">
-                      <button
-                        type="button"
-                        className="bloom-quickview-btn"
-                        onClick={() => {
-                          setQuickView(p);
-                          setSelectedSize(p.specs?.sizes?.[2] || '42');
-                        }}
-                      >
-                        <Eye size={14} /> Aperçu rapide
-                      </button>
-                    </div>
                   </div>
 
                   <div className="product-info">
-                    <div className="product-cat-label">
-                      {p.category === 'montres' ? 'Horlogerie' : 'Souliers'} · Stock : {p.stock}
-                    </div>
                     <h6>{p.name}</h6>
                     <div className="product-price-row">
-                      <span className="product-price-now">{Number(p.price).toFixed(0)} €</span>
+                      <span className="product-price-now">{Number(p.price).toFixed(2)} €</span>
                       {p.old_price && (
-                        <span className="product-price-old">{Number(p.old_price).toFixed(0)} €</span>
+                        <span className="product-price-old">{Number(p.old_price).toFixed(2)} €</span>
                       )}
                     </div>
-                    <div className="karma-prd-actions">
+
+                    {/* Exact Karma 4 circular #828bb2 action icons */}
+                    <div className="karma-icon-bar">
                       <button
                         type="button"
-                        className="karma-circle-action karma-circle-action--primary"
+                        className="karma-social-info"
                         onClick={() => addToCart(p)}
+                        aria-label="Ajouter au panier"
                       >
-                        <ShoppingBag size={13} /> Ajouter
+                        <span className="karma-icon-circle">
+                          <ShoppingBag size={14} />
+                        </span>
+                        <span className="karma-hover-text">Ajouter</span>
                       </button>
+
                       <button
                         type="button"
-                        className="karma-circle-action"
+                        className={`karma-social-info ${liked ? 'is-active' : ''}`}
+                        onClick={() => toggleWish(p.id)}
+                        aria-label="Favoris"
+                      >
+                        <span className="karma-icon-circle">
+                          <Heart size={14} fill={liked ? 'currentColor' : 'none'} />
+                        </span>
+                        <span className="karma-hover-text">Favoris</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`karma-social-info ${compared ? 'is-active' : ''}`}
+                        onClick={() => toggleCompare(p.id)}
+                        aria-label="Comparer"
+                      >
+                        <span className="karma-icon-circle">
+                          <RefreshCw size={13} />
+                        </span>
+                        <span className="karma-hover-text">Comparer</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="karma-social-info"
                         onClick={() => {
                           setQuickView(p);
                           setSelectedSize(p.specs?.sizes?.[2] || '42');
                         }}
-                        title="Détails"
+                        aria-label="Voir plus"
                       >
-                        <Eye size={13} />
+                        <span className="karma-icon-circle">
+                          <Maximize2 size={13} />
+                        </span>
+                        <span className="karma-hover-text">Voir plus</span>
                       </button>
                     </div>
                   </div>
@@ -982,59 +1017,101 @@ function Storefront({ onOpenAdmin }) {
         </>
       )}
 
-      {/* CART DRAWER */}
+      {/* CENTERED CART MODAL (Matching Reference Screenshot 1) */}
       <AnimatePresence>
         {cartOpen && (
           <>
-            <motion.div className="backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setCartOpen(false)} />
-            <motion.aside
-              className="drawer"
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ duration: 0.35 }}
+            <motion.div
+              className="backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setCartOpen(false)}
+            />
+            <motion.div
+              className="cart-modal"
+              role="dialog"
+              aria-label="Panier"
+              initial={{ opacity: 0, scale: 0.95, x: '-50%', y: '-48%' }}
+              animate={{ opacity: 1, scale: 1, x: '-50%', y: '-50%' }}
+              exit={{ opacity: 0, scale: 0.96, x: '-50%', y: '-48%' }}
+              transition={{ duration: 0.25 }}
             >
-              <div style={{ padding: '20px 24px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h4 style={{ fontSize: 20 }}>Votre Panier ({cartCount})</h4>
-                <button type="button" onClick={() => setCartOpen(false)}>
-                  <X size={20} />
+              <div className="cart-modal-head">
+                <h3>Panier ({cartCount})</h3>
+                <button type="button" onClick={() => setCartOpen(false)} aria-label="Fermer le panier">
+                  <X size={20} color="#666" />
                 </button>
               </div>
 
-              <div style={{ flex: 1, overflowY: 'auto', padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className="cart-modal-body">
                 {cart.length === 0 ? (
-                  <p>Votre panier est vide.</p>
+                  <p style={{ padding: '32px 0', textAlign: 'center', color: '#888' }}>
+                    Votre panier est vide. Ajoutez une montre ou une paire de chaussures !
+                  </p>
                 ) : (
                   cart.map((item) => (
-                    <div key={item.key} style={{ display: 'grid', gridTemplateColumns: '64px 1fr auto', gap: 12, alignItems: 'center', borderBottom: '1px solid #f2f2f2', paddingBottom: 14 }}>
-                      <img src={item.image_url} alt={item.name} style={{ width: 64, height: 64, borderRadius: 8, objectFit: 'cover' }} />
+                    <div key={item.key} className="cart-modal-row">
+                      <img src={item.image_url} alt={item.name} className="cart-modal-thumb" />
                       <div>
-                        <div style={{ fontWeight: 600, color: 'var(--karma-ink)', fontSize: 14 }}>{item.name}</div>
-                        <div style={{ fontSize: 12, color: '#888' }}>{item.variant} · {item.price} €</div>
+                        <div style={{ fontWeight: 600, color: 'var(--karma-ink)', fontSize: 15 }}>
+                          {item.name}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>
+                          {item.variant}
+                        </div>
+                        <div className="cart-qty-box">
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.key, -1)}
+                            aria-label="Diminuer quantité"
+                          >
+                            <Minus size={13} />
+                          </button>
+                          <span>{item.qty}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.key, 1)}
+                            aria-label="Augmenter quantité"
+                          >
+                            <Plus size={13} />
+                          </button>
+                        </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <button type="button" className="size-chip" style={{ minWidth: 28, height: 28, padding: 0 }} onClick={() => updateCartQty(item.key, -1)}>
-                          <Minus size={12} />
+                      <div className="cart-modal-right">
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.key)}
+                          aria-label="Supprimer article"
+                          style={{ color: '#444' }}
+                        >
+                          <X size={16} />
                         </button>
-                        <span style={{ fontSize: 13, minWidth: 18, textAlign: 'center' }}>{item.qty}</span>
-                        <button type="button" className="size-chip" style={{ minWidth: 28, height: 28, padding: 0 }} onClick={() => updateCartQty(item.key, 1)}>
-                          <Plus size={12} />
-                        </button>
+                        <strong style={{ fontSize: 15, color: 'var(--karma-ink)' }}>
+                          {(item.price * item.qty).toFixed(0)} €
+                        </strong>
                       </div>
                     </div>
                   ))
                 )}
               </div>
 
-              <div style={{ padding: 22, borderTop: '1px solid #eee', background: '#fafbfe' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16, fontSize: 16 }}>
-                  <span>Total</span>
-                  <strong>{cartTotal.toLocaleString('fr-FR')} €</strong>
-                </div>
+              <div className="cart-modal-subtotal">
+                <span>Sous-total :</span>
+                <strong>{cartTotal.toFixed(2)} €</strong>
+              </div>
+
+              <div className="cart-modal-foot">
                 <button
                   type="button"
-                  className="primary-btn"
-                  style={{ width: '100%' }}
+                  className="cart-btn-view"
+                  onClick={() => setCartOpen(false)}
+                >
+                  Continuer mes achats
+                </button>
+                <button
+                  type="button"
+                  className="cart-btn-checkout"
                   disabled={cart.length === 0}
                   onClick={() => {
                     setCartOpen(false);
@@ -1042,13 +1119,59 @@ function Storefront({ onOpenAdmin }) {
                     setCheckoutOpen(true);
                   }}
                 >
-                  Passer la commande
+                  Commander
                 </button>
               </div>
-            </motion.aside>
+            </motion.div>
           </>
         )}
       </AnimatePresence>
+
+      {/* COMPARE MODAL (Triggered by Karma 3rd circular icon) */}
+      {compareOpen && compareIds.length > 0 && (
+        <>
+          <div className="backdrop" onClick={() => setCompareOpen(false)} />
+          <div className="modal-box">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+              <h3 style={{ fontSize: 20 }}>Comparateur ({compareIds.length})</h3>
+              <button type="button" onClick={() => setCompareOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${compareIds.length}, 1fr)`, gap: 18 }}>
+              {compareIds.map((cid) => {
+                const cp = products.find((x) => x.id === cid);
+                if (!cp) return null;
+                return (
+                  <div key={cp.id} style={{ border: '1px solid #eee', borderRadius: 10, padding: 14 }}>
+                    <img
+                      src={cp.image_url}
+                      alt={cp.name}
+                      style={{ width: '100%', aspectRatio: '1/1', objectFit: 'cover', borderRadius: 8, marginBottom: 10 }}
+                    />
+                    <h6 style={{ fontSize: 14, marginBottom: 4 }}>{cp.name}</h6>
+                    <div style={{ fontWeight: 600, color: 'var(--karma-orange)', marginBottom: 8 }}>
+                      {Number(cp.price).toFixed(2)} €
+                    </div>
+                    <p style={{ fontSize: 12, marginBottom: 12 }}>{cp.description}</p>
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      style={{ width: '100%', height: 36, fontSize: 11 }}
+                      onClick={() => {
+                        setCompareOpen(false);
+                        addToCart(cp);
+                      }}
+                    >
+                      Ajouter au panier
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* REAL CHECKOUT MODAL (WRITES TO NEON POSTGRES) */}
       {checkoutOpen && (
