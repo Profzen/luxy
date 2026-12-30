@@ -32,6 +32,7 @@ import AdminPanel from './components/AdminPanel';
 import { authClient, getAuthHeaders, realtimeClient } from './lib/neonClient';
 
 const WHATSAPP_NUMBER = '22892026792';
+const ADMIN_PATH = import.meta.env.VITE_ADMIN_PATH || '/luxy-atelier-console';
 const LS_CART = 'luxy_guest_cart_v1';
 const LS_WISH = 'luxy_guest_wishlist_v1';
 const LS_ORDERS = 'luxy_guest_orders_v1';
@@ -546,9 +547,6 @@ function Storefront({ onOpenAdmin }) {
             </a>
             <a href="#focus-3d">Atelier 3D</a>
             <a href="#offre-exclusive">Offres</a>
-            <button type="button" onClick={onOpenAdmin} style={{ color: 'var(--karma-orange)', fontWeight: 600 }}>
-              Admin
-            </button>
           </nav>
 
           <div className="karma-nav-utils">
@@ -577,15 +575,6 @@ function Storefront({ onOpenAdmin }) {
               aria-label="Mon compte"
             >
               <User size={19} color={customerSession?.user ? '#ff6c00' : undefined} />
-            </button>
-            <button
-              type="button"
-              className="nav-icon-btn"
-              onClick={onOpenAdmin}
-              title="Administration"
-              aria-label="Ouvrir l'administration"
-            >
-              <UserCog size={19} />
             </button>
           </div>
         </header>
@@ -1214,11 +1203,17 @@ function Storefront({ onOpenAdmin }) {
             </div>
 
             <div>
-              <h6>Administration</h6>
-              <p style={{ marginBottom: 12 }}>Accéder au back-office complet (produits, stocks, commandes).</p>
-              <button type="button" className="primary-btn" style={{ height: 38, padding: '0 18px', fontSize: 11 }} onClick={onOpenAdmin}>
-                Ouvrir /admin
-              </button>
+              <h6>Contact WhatsApp</h6>
+              <p style={{ marginBottom: 12 }}>Besoin d’un conseil sur une montre ou une pointure ?</p>
+              <a
+                href={`https://wa.me/${WHATSAPP_NUMBER}`}
+                target="_blank"
+                rel="noreferrer"
+                className="primary-btn"
+                style={{ height: 38, padding: '0 18px', fontSize: 11, background: '#25D366' }}
+              >
+                +228 92 02 67 92
+              </a>
             </div>
           </div>
 
@@ -1724,18 +1719,18 @@ function Storefront({ onOpenAdmin }) {
 
 export default function App() {
   const [route, setRoute] = useState(() =>
-    window.location.pathname.startsWith('/admin') ? 'admin' : 'store'
+    window.location.pathname.startsWith(ADMIN_PATH) ? 'admin' : 'store'
   );
 
   useEffect(() => {
     const onPop = () =>
-      setRoute(window.location.pathname.startsWith('/admin') ? 'admin' : 'store');
+      setRoute(window.location.pathname.startsWith(ADMIN_PATH) ? 'admin' : 'store');
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   const navigate = (next) => {
-    window.history.pushState({}, '', next === 'admin' ? '/admin' : '/');
+    window.history.pushState({}, '', next === 'admin' ? ADMIN_PATH : '/');
     setRoute(next);
     window.scrollTo(0, 0);
   };
@@ -1744,7 +1739,7 @@ export default function App() {
     route === 'admin' ? (
       <AdminPanel onBackToStore={() => navigate('store')} />
     ) : (
-      <Storefront onOpenAdmin={() => navigate('admin')} />
+      <Storefront />
     );
 
   if (realtimeClient) {

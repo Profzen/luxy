@@ -1,0 +1,126 @@
+# LUXY — Mémoire Projet & Guide de Continuité
+
+> **RÈGLE D’OR POUR L’AGENT** : Ce fichier est la mémoire vivante du projet **LUXY**. Il doit être **lu au début de toute nouvelle session** et **enrichi / mis à jour après chaque action significative** (nouvelle fonctionnalité, changement d’architecture, migration BDD, déploiement, correction de bug). **Ne jamais écrire de secrets/mots de passe/tokens en clair dans ce fichier** (il est versionné sur GitHub).
+
+---
+
+## 1. Vision & Contexte Métier
+- **Nom du projet** : **LUXY**
+- **Activité** : Boutique e-commerce bi-univers spécialisée dans la vente de **Montres** (horlogerie) et de **Chaussures** (sneakers & souliers).
+- **Repo GitHub** : `https://github.com/Profzen/luxy` (branche `main`).
+- **Contact & Tunnel de commande WhatsApp** : `+228 92 02 67 92` (`https://wa.me/22892026792`).
+- **Mode d’achat actuel** : Pas encore de passerelle de paiement en ligne (carte/Mobile Money). Le client valide son panier → la commande est enregistrée dans **Neon Postgres** (référence `LUX-XXXXXX`) → **WhatsApp** s’ouvre automatiquement avec un message pré-rempli listant les articles, pointures/variantes, quantités, prix, **liens directs vers les images produits**, adresse de livraison et message personnalisé.
+
+---
+
+## 2. Direction Artistique & Templates de Référence (STRICTEMENT RESPECTÉS)
+L’interface est un assemblage fidèle de 4 templates ThemeWagon demandés par le propriétaire :
+
+1. **Base principale Boutique (`https://preview.themewagon.com/karma/`)** :
+   - Typographie : `Poppins` (`500/600/700`) + `Roboto` (`400/500`).
+   - Palette : dégradé signature `#ffba00 → #ff6c00`, fond `#ffffff` & `#f9f9ff`, surfaces produit `#828bb2`, footer sombre `#222222`.
+   - Navbar flottante blanche centrée (`max-width: 1170px`, sticky plein écran au scroll) + barre de recherche coulissante dégradée `#ffba00 → #ff6c00`.
+   - **Hero Slider Karma** : diagonale orange/or à droite où **la chaussure Karma (`karma-shoe-hero.png`) ET la montre (`watch-cutout.png` / studio) cohabitent ensemble** avec parallaxe 3D douce au mouvement de la souris (ne jamais retirer la chaussure du hero).
+   - Bandeau 4 avantages flottant, Mosaïque Catégories asymétrique, Offre Exclusive 50/50 avec compte à rebours temps réel, Offres de la semaine, Footer sombre.
+2. **Animations de survol produits (`https://preview.themewagon.com/stylish/index.html` + `https://preview.themewagon.com/bloomtpl/`)** :
+   - Au survol d’une carte produit : les **boutons ronds `50×50` blancs** (`Panier`, `Aperçu rapide`, `Comparer`) remontent doucement de **`15px`** en `0.3s ease-out` (sans voile sombre). Au survol de chaque cercle, il se soulève de **`-8px`** (`translate3d(0, -8px, 0)`) et passe en dégradé orange/or.
+   - Cœur **Favoris** givré (`38×38`) en haut à droite inspiré de `bloomtpl`.
+   - Soulignement animé sur le titre produit (`width: 0 → 100%`).
+   - **Modal `Panier` centrée** (inspirée de `stylish`) : miniature, sélecteur encadré `[- 1 +]`, croix `×`, `Sous-total`, et boutons **`Continuer mes achats`** / **`Commander`** avec animation `hvr-sweep`.
+   - **Pagination réelle** sur le catalogue public (`4` produits/page) et sur les tableaux Admin (`5` lignes/page).
+3. **Touche 3D douce & organique (`https://preview.themewagon.com/watch/`)** :
+   - Section **Atelier 3D** 3 colonnes (2 caractéristiques à gauche, scène 3D Three.js interactive au centre avec bascule `Montre 3D` / `Soulier 3D`, 2 caractéristiques à droite).
+   - Image hero originale de `watch` archivée dans `public/images/watch-hero-bg.png` + détourage `public/images/watch-cutout.png`.
+4. **Back-Office Administration (`https://preview.themewagon.com/coreui-react/#/dashboard`)** :
+   - Sidebar sombre fixe `#212631` (`256px`, repliable à `68px`), header sticky + barre de breadcrumb, recherche `Ctrl /`, bascule thème Clair/Sombre CoreUI, 4 cartes KPI colorées (`#5856d6`, `#3399ff`, `#f9b115`, `#e55353`) avec mini-graphiques SVG, carte Activité & Répartition avec courbe SVG + barres fines `4px`, tableaux paginés Produits & Commandes.
+
+---
+
+## 3. Architecture Technique & Organisation des Fichiers
+
+### Stack
+- **Frontend** : React 19 + Vite 8 (`src/`), Three.js (`RoomEnvironment`), Framer Motion, Lucide React, `@neon/auth`, `@neon/realtime`, `@neon/realtime-react`.
+- **Backend API** : Hono v4 (`server/app.js`), serveur local Node via `@hono/node-server` (`server/index.js`, port `3001`), adaptateur **Vercel Serverless Function** (`api/index.js`) + routage SPA/API dans `vercel.json`.
+- **Base de données & Cloud** : **Neon** (Lakebase Postgres + Neon Auth + Neon Realtime + Neon AI Gateway).
+
+### Arborescence clé
+```text
+g:\zen\projets\luxy\
+├── api/
+│   └── index.js                # Point d'entrée Vercel Serverless Function (Hono -> Node listener)
+├── server/
+│   ├── app.js                  # Application Hono complète (CRUD, Auth JWKS, Realtime seal, AI Gateway, uploads)
+│   ├── index.js                # Serveur local Express-like via @hono/node-server (port 3001)
+│   ├── schema.sql              # Schéma SQL complet Lakebase Postgres
+│   └── migrate.js              # Script de migration + seed initial (utilise DATABASE_URL_UNPOOLED)
+├── src/
+│   ├── App.jsx                 # Routeur léger (/ vs route privée admin), Boutique Karma+Stylish+Bloom, Cart/WhatsApp, Compte client
+│   ├── index.css               # Design system complet (Karma, Stylish animations, Bloom, CoreUI React Admin)
+│   ├── lib/neonClient.js       # Clients navigateur @neon/auth et @neon/realtime/client
+│   └── components/
+│       ├── AdminPanel.jsx      # Back-office CoreUI React complet (produits, uploads, IA, commandes, newsletter)
+│       └── OrganicSculpture3D.jsx # Scène 3D Three.js interactive (Montre 3D temps réel + Soulier 3D)
+├── public/images/              # Visuels produits & hero (karma-shoe-hero.png, watch-cutout.png, watch-ivory.jpg, etc.)
+├── neon.ts                     # Infrastructure-as-Code Neon (auth, aiGateway, preview.realtime)
+├── vercel.json                 # Rewrites Vercel (/api/* -> /api/index.js, /* -> /index.html)
+├── .env.example                # Modèle de variables d'environnement (sans secrets)
+└── memoire.md                  # Ce fichier (mémoire vivante du projet)
+```
+
+---
+
+## 4. Infrastructure Neon & Base de Données
+- **Organisation Neon** : `org-autumn-king-96130569`
+- **Projet Neon** : `luxy` (`quiet-wind-47457804`) — Branche `production` (`br-small-shadow-bo72ckgf`), région `aws-us-east-2`.
+- **Services actifs** :
+  1. **Lakebase Postgres** : `DATABASE_URL` (pooled, pour l’app) et `DATABASE_URL_UNPOOLED` (direct, pour `npm run db:migrate`). Note technique : `cleanPgUrl()` retire le paramètre `channel_binding` avant passage à `pg` pour éviter le timeout SCRAM sur Node 22 / Windows.
+  2. **Neon Auth (Managed Better Auth)** : `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`, `VITE_NEON_AUTH_URL`. Vérification serveur via `jose` (`EdDSA` JWKS).
+  3. **Neon Realtime** : `NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`, `VITE_NEON_REALTIME_URL`. Origine locale `http://localhost:5173` activée ; pas de RLS sur `products`/`orders` afin que `useLiveQuery` fonctionne.
+  4. **Neon AI Gateway** : `NEON_AI_GATEWAY_BASE_URL`, `NEON_AI_GATEWAY_TOKEN`. Connecté (27 modèles détectés), en attente de crédits AI Gateway sur Neon Billing (`paid_plan_required`) ; un fallback propre est actif dans l’admin.
+
+### Tables Postgres (`server/schema.sql`)
+- `products` : catalogue montres & chaussures (`category`, `price`, `old_price`, `specs` JSONB dynamique, `stock`, `featured`, `is_deal`, `published`).
+- `orders` & `order_items` : commandes clients (`order_number`, `status`, `customer_note`, `user_email`, lignes d’articles + variantes).
+- `media_assets` : stockage persistant des images uploadées depuis le back-office (`BYTEA`, servies sur `GET /api/media/:id` avec cache long — compatible Vercel serverless).
+- `admin_users` : liste blanche stricte des emails administrateurs.
+- `user_state` : panier & favoris synchronisés pour les clients connectés (`user_email`, `cart`, `wishlist`).
+- `reviews`, `faqs`, `newsletter_subscribers`, `site_settings`.
+
+---
+
+## 5. Sécurité, Accès Admin & Persistance Client
+- **Route secrète Back-Office** : **`/luxy-atelier-console`** (configurable via `VITE_ADMIN_PATH`). Aucun lien « Admin » n’est exposé sur la boutique publique ; `/admin` renvoie simplement sur la boutique.
+- **Verrouillage Admin Unique** :
+  - Tant que `admin_users` est vide (`adminCount = 0`), le premier compte créé/connecté sur `/luxy-atelier-console` réclame le rôle propriétaire via `POST /api/admin/claim-first-admin`.
+  - Dès qu’un admin existe, l’inscription admin disparaît de l’interface et tout autre compte (ex. client public) reçoit **`403 Accès refusé`** sur `/luxy-atelier-console` et `/api/admin/*`.
+- **Persistance publique (avec ou sans compte)** :
+  - **Sans compte (Invité)** : `localStorage` (`luxy_guest_cart_v1`, `luxy_guest_wishlist_v1`, `luxy_guest_orders_v1`) conserve panier, favoris et historique sur l’appareil.
+  - **Avec compte client optionnel** (icône Utilisateur dans la navbar) : connexion/inscription Neon Auth + fusion automatique du panier local + synchronisation permanente en base (`user_state` & `orders`) sur tous les appareils.
+
+---
+
+## 6. Commandes Utiles & Déploiement Vercel
+- **Développement local** : `npm run dev` (lance API `:3001` + Vite `:5173` via `concurrently`).
+- **Migration BDD** : `npm run db:migrate`
+- **Build production** : `npm run build`
+- **Après déploiement sur Vercel** :
+  1. Copier toutes les variables de `.env.local` dans **Vercel → Settings → Environment Variables** (y compris `VITE_ADMIN_PATH` si personnalisé).
+  2. Autoriser le domaine de production sur Neon :
+     - `neon neon-auth domain add https://<ton-domaine>.vercel.app`
+     - `neon realtime enable --allowed-origin https://<ton-domaine>.vercel.app`
+
+---
+
+## 7. Journal d’Avancement
+- **2026-12-25** : Prototype initial Vite + React + Three.js (`OrganicSculpture3D`) + génération de 4 visuels studio montres/chaussures.
+- **2026-12-30 (Matin)** : Inspection complète de `karma`, `bloomtpl`, `watch`. Initialisation Neon CLI (`neon init` + `neon deploy`), création du schéma Lakebase Postgres, seed de 6 produits, branchement de Postgres, Auth, Realtime et AI Gateway. Création du repo GitHub `Profzen/luxy`.
+- **2026-12-30 (Midi)** : Préparation complète pour **Vercel** (`api/index.js`, `server/app.js`, `vercel.json`, uploads persistants `media_assets`). Refonte des cartes produits selon `stylish` + `bloomtpl` (boutons ronds `50×50` flottants `+15px`/`-8px`, cœur favoris, modal Panier centrée `hvr-sweep`, pagination publique & admin). Refonte complète du back-office sur **CoreUI React**.
+- **2026-12-30 (Après-midi)** : Verrouillage strict Admin (`admin_users` premier compte unique), persistance hybride Invité (`localStorage`) + Compte client optionnel (Neon Postgres), tunnel de commande **WhatsApp (`+228 92 02 67 92`)** avec détails et liens images, changement de la route admin en `/luxy-atelier-console` (sans lien public), et création de `memoire.md`.
+
+---
+
+## 8. Prochaines Étapes Suggérées
+1. Déployer `Profzen/luxy` sur **Vercel**, puis autoriser le domaine `.vercel.app` sur Neon Auth & Realtime.
+2. Initialiser le compte Admin propriétaire unique sur `https://<domaine>/luxy-atelier-console`.
+3. Ajouter de vrais produits (photos, prix, stocks, pointures) depuis le back-office CoreUI.
+4. *(Optionnel)* Ajouter des crédits Neon AI Gateway pour activer la rédaction IA en direct, et intégrer plus tard un moyen de paiement en ligne (FedaPay / PayGate / Stripe) en complément de WhatsApp.
