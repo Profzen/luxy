@@ -519,7 +519,7 @@ function Storefront({ onOpenAdmin }) {
       <div className={`karma-header-wrap ${sticky ? 'is-sticky' : ''}`}>
         <header className="karma-header">
           <a href="#home" className="karma-brand">
-            <span className="karma-brand-mark">L</span>
+            <img src="/favicon.svg" alt="LUXY" style={{ width: 36, height: 36 }} />
             LUXY<span className="accent">.</span>
           </a>
 

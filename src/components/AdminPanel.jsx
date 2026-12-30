@@ -448,7 +448,7 @@ export default function AdminPanel({ onBackToStore }) {
         <div className="cui-card" style={{ width: 'min(440px, 100%)', padding: 32 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, fontSize: 18 }}>
-              <span className="karma-brand-mark" style={{ width: 32, height: 32 }}>L</span>
+              <img src="/favicon.svg" alt="LUXY" style={{ width: 32, height: 32 }} />
               LUXY <span style={{ color: '#5856d6' }}>COREUI</span>
             </div>
             <button type="button" className="outline-btn" style={{ height: 34, padding: '0 14px' }} onClick={onBackToStore}>
@@ -582,9 +582,7 @@ export default function AdminPanel({ onBackToStore }) {
       {/* COREUI DARK LEFT SIDEBAR (#212631) */}
       <aside className="cui-sidebar">
         <div className="cui-sidebar-brand">
-          <span className="karma-brand-mark" style={{ width: 30, height: 30, fontSize: 14, flexShrink: 0 }}>
-            L
-          </span>
+          <img src="/favicon.svg" alt="LUXY" style={{ width: 32, height: 32, flexShrink: 0 }} />
           {!collapsed && (
             <span>
               LUXY <span style={{ color: '#80d0ff', fontWeight: 400 }}>ADMIN</span>

@@ -8,6 +8,7 @@
 - **Nom du projet** : **LUXY**
 - **Activité** : Boutique e-commerce bi-univers spécialisée dans la vente de **Montres** (horlogerie) et de **Chaussures** (sneakers & souliers).
 - **Repo GitHub** : `https://github.com/Profzen/luxy` (branche `main`).
+- **Production Vercel** : `https://luxy-navy.vercel.app/` (Back-office : `https://luxy-navy.vercel.app/luxy-atelier-console`, compte propriétaire verrouillé `admin@luxy.shop`).
 - **Contact & Tunnel de commande WhatsApp** : `+228 92 02 67 92` (`https://wa.me/22892026792`).
 - **Mode d’achat actuel** : Pas encore de passerelle de paiement en ligne (carte/Mobile Money). Le client valide son panier → la commande est enregistrée dans **Neon Postgres** (référence `LUX-XXXXXX`) → **WhatsApp** s’ouvre automatiquement avec un message pré-rempli listant les articles, pointures/variantes, quantités, prix, **liens directs vers les images produits**, adresse de livraison et message personnalisé.
 
@@ -116,6 +117,7 @@ g:\zen\projets\luxy\
 - **2026-12-30 (Matin)** : Inspection complète de `karma`, `bloomtpl`, `watch`. Initialisation Neon CLI (`neon init` + `neon deploy`), création du schéma Lakebase Postgres, seed de 6 produits, branchement de Postgres, Auth, Realtime et AI Gateway. Création du repo GitHub `Profzen/luxy`.
 - **2026-12-30 (Midi)** : Préparation complète pour **Vercel** (`api/index.js`, `server/app.js`, `vercel.json`, uploads persistants `media_assets`). Refonte des cartes produits selon `stylish` + `bloomtpl` (boutons ronds `50×50` flottants `+15px`/`-8px`, cœur favoris, modal Panier centrée `hvr-sweep`, pagination publique & admin). Refonte complète du back-office sur **CoreUI React**.
 - **2026-12-30 (Après-midi)** : Verrouillage strict Admin (`admin_users` premier compte unique), persistance hybride Invité (`localStorage`) + Compte client optionnel (Neon Postgres), tunnel de commande **WhatsApp (`+228 92 02 67 92`)** avec détails et liens images, changement de la route admin en `/luxy-atelier-console` (sans lien public), et création de `memoire.md`.
+- **2026-12-30 (Déploiement & Identité)** : Mise en ligne Vercel (`https://luxy-navy.vercel.app/`), autorisation du domaine sur Neon Auth & Neon Realtime, initialisation et verrouillage du compte Admin propriétaire (`admin@luxy.shop`), et intégration du logo/favicon officiel LUXY (« Onde Double Ruban » — `/favicon.svg` dans l’onglet navigateur, la navbar publique et le back-office CoreUI).
 
 ---
 
