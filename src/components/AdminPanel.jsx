@@ -73,6 +73,7 @@ export default function AdminPanel({ onBackToStore }) {
 
   // CoreUI layout state
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState('light');
   const [tab, setTab] = useState('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
@@ -187,6 +188,27 @@ export default function AdminPanel({ onBackToStore }) {
   useEffect(() => {
     if (session?.user && isAdmin) fetchAdminData();
   }, [session, isAdmin]);
+
+  // Lock background scroll when product modal or mobile sidebar is open
+  useEffect(() => {
+    document.body.style.overflow = modalOpen || mobileMenuOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [modalOpen, mobileMenuOpen]);
+
+  const handleToggleSidebar = () => {
+    if (window.innerWidth <= 768) {
+      setMobileMenuOpen((v) => !v);
+    } else {
+      setCollapsed((c) => !c);
+    }
+  };
+
+  const selectTab = (next) => {
+    setTab(next);
+    setMobileMenuOpen(false);
+  };
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -579,14 +601,35 @@ export default function AdminPanel({ onBackToStore }) {
 
   return (
     <div className={`cui-shell ${collapsed ? 'is-collapsed' : ''}`} data-cui-theme={theme}>
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="backdrop"
+          style={{ zIndex: 45 }}
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
       {/* COREUI DARK LEFT SIDEBAR (#212631) */}
-      <aside className="cui-sidebar">
-        <div className="cui-sidebar-brand">
-          <img src="/favicon.svg" alt="LUXY" style={{ width: 32, height: 32, flexShrink: 0 }} />
-          {!collapsed && (
-            <span>
-              LUXY <span style={{ color: '#80d0ff', fontWeight: 400 }}>ADMIN</span>
-            </span>
+      <aside className={`cui-sidebar ${mobileMenuOpen ? 'is-mobile-open' : ''}`}>
+        <div className="cui-sidebar-brand" style={{ justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <img src="/favicon.svg" alt="LUXY" style={{ width: 32, height: 32, flexShrink: 0 }} />
+            {(!collapsed || mobileMenuOpen) && (
+              <span>
+                LUXY <span style={{ color: '#80d0ff', fontWeight: 400 }}>ADMIN</span>
+              </span>
+            )}
+          </div>
+          {mobileMenuOpen && (
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              style={{ color: '#fff' }}
+              aria-label="Fermer menu"
+            >
+              <X size={18} />
+            </button>
           )}
         </div>
 
@@ -594,10 +637,10 @@ export default function AdminPanel({ onBackToStore }) {
           <button
             type="button"
             className={`cui-nav-link ${tab === 'dashboard' ? 'is-active' : ''}`}
-            onClick={() => setTab('dashboard')}
+            onClick={() => selectTab('dashboard')}
           >
             <LayoutDashboard size={18} />
-            {!collapsed && (
+            {(!collapsed || mobileMenuOpen) && (
               <>
                 <span>Dashboard</span>
                 <span className="cui-nav-badge" style={{ background: '#3399ff', color: '#fff' }}>
@@ -607,15 +650,15 @@ export default function AdminPanel({ onBackToStore }) {
             )}
           </button>
 
-          {!collapsed && <div className="cui-nav-title">Catalogue</div>}
+          {(!collapsed || mobileMenuOpen) && <div className="cui-nav-title">Catalogue</div>}
 
           <button
             type="button"
             className={`cui-nav-link ${tab === 'products' ? 'is-active' : ''}`}
-            onClick={() => setTab('products')}
+            onClick={() => selectTab('products')}
           >
             <Package size={18} />
-            {!collapsed && (
+            {(!collapsed || mobileMenuOpen) && (
               <>
                 <span>Produits</span>
                 <span className="cui-nav-badge" style={{ background: '#5856d6', color: '#fff' }}>
@@ -628,30 +671,36 @@ export default function AdminPanel({ onBackToStore }) {
           <button
             type="button"
             className="cui-nav-link"
-            onClick={() => openCreateModal('montres')}
+            onClick={() => {
+              setMobileMenuOpen(false);
+              openCreateModal('montres');
+            }}
           >
             <Watch size={18} />
-            {!collapsed && <span>+ Poster Montre</span>}
+            {(!collapsed || mobileMenuOpen) && <span>+ Poster Montre</span>}
           </button>
 
           <button
             type="button"
             className="cui-nav-link"
-            onClick={() => openCreateModal('chaussures')}
+            onClick={() => {
+              setMobileMenuOpen(false);
+              openCreateModal('chaussures');
+            }}
           >
             <Footprints size={18} />
-            {!collapsed && <span>+ Poster Chaussure</span>}
+            {(!collapsed || mobileMenuOpen) && <span>+ Poster Chaussure</span>}
           </button>
 
-          {!collapsed && <div className="cui-nav-title">Ventes &amp; Clients</div>}
+          {(!collapsed || mobileMenuOpen) && <div className="cui-nav-title">Ventes &amp; Clients</div>}
 
           <button
             type="button"
             className={`cui-nav-link ${tab === 'orders' ? 'is-active' : ''}`}
-            onClick={() => setTab('orders')}
+            onClick={() => selectTab('orders')}
           >
             <ShoppingBag size={18} />
-            {!collapsed && (
+            {(!collapsed || mobileMenuOpen) && (
               <>
                 <span>Commandes</span>
                 <span className="cui-nav-badge" style={{ background: '#1b9e3e', color: '#fff' }}>
@@ -664,17 +713,24 @@ export default function AdminPanel({ onBackToStore }) {
           <button
             type="button"
             className={`cui-nav-link ${tab === 'newsletter' ? 'is-active' : ''}`}
-            onClick={() => setTab('newsletter')}
+            onClick={() => selectTab('newsletter')}
           >
             <Users size={18} />
-            {!collapsed && <span>Newsletter</span>}
+            {(!collapsed || mobileMenuOpen) && <span>Newsletter</span>}
           </button>
 
-          {!collapsed && <div className="cui-nav-title">Boutique</div>}
+          {(!collapsed || mobileMenuOpen) && <div className="cui-nav-title">Boutique</div>}
 
-          <button type="button" className="cui-nav-link" onClick={onBackToStore}>
+          <button
+            type="button"
+            className="cui-nav-link"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onBackToStore();
+            }}
+          >
             <ArrowLeft size={18} />
-            {!collapsed && <span>Retour site public</span>}
+            {(!collapsed || mobileMenuOpen) && <span>Retour site public</span>}
           </button>
         </nav>
 
@@ -698,7 +754,7 @@ export default function AdminPanel({ onBackToStore }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
               <button
                 type="button"
-                onClick={() => setCollapsed((c) => !c)}
+                onClick={handleToggleSidebar}
                 style={{ color: 'var(--cui-muted)', display: 'inline-flex' }}
                 aria-label="Menu"
               >
@@ -802,8 +858,9 @@ export default function AdminPanel({ onBackToStore }) {
                   alignItems: 'center',
                   gap: 5,
                 }}
+                title="Déconnexion"
               >
-                <LogOut size={15} /> Sortir
+                <LogOut size={16} /> <span className="cui-hide-mobile">Sortir</span>
               </button>
             </div>
           </div>

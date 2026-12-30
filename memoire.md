@@ -118,6 +118,12 @@ g:\zen\projets\luxy\
 - **2026-12-30 (Midi)** : Préparation complète pour **Vercel** (`api/index.js`, `server/app.js`, `vercel.json`, uploads persistants `media_assets`). Refonte des cartes produits selon `stylish` + `bloomtpl` (boutons ronds `50×50` flottants `+15px`/`-8px`, cœur favoris, modal Panier centrée `hvr-sweep`, pagination publique & admin). Refonte complète du back-office sur **CoreUI React**.
 - **2026-12-30 (Après-midi)** : Verrouillage strict Admin (`admin_users` premier compte unique), persistance hybride Invité (`localStorage`) + Compte client optionnel (Neon Postgres), tunnel de commande **WhatsApp (`+228 92 02 67 92`)** avec détails et liens images, changement de la route admin en `/luxy-atelier-console` (sans lien public), et création de `memoire.md`.
 - **2026-12-30 (Déploiement & Identité)** : Mise en ligne Vercel (`https://luxy-navy.vercel.app/`), autorisation du domaine sur Neon Auth & Neon Realtime, initialisation et verrouillage du compte Admin propriétaire (`admin@luxy.shop`), et intégration du logo/favicon officiel LUXY (« Onde Double Ruban » — `/favicon.svg` dans l’onglet navigateur, la navbar publique et le back-office CoreUI).
+- **2026-12-30 (Mobile Responsive & Pages Dédiées)** :
+  - Correction complète du responsive Admin mobile : menu burger fonctionnel (tiroir latéral + backdrop), header compact sans débordement horizontal.
+  - Verrouillage du scroll arrière-plan (`body.style.overflow = 'hidden'`) dès qu’une modal/tiroir est ouvert (boutique et admin).
+  - Refonte mobile de la modal Aperçu Rapide (`.quickview-grid` empilé 1 colonne sur mobile) et ajustement de la hauteur du trapèze orange du Hero sur mobile.
+  - Ajout d’un menu burger mobile sur la boutique publique.
+  - Création des pages dédiées paginées **`/collection/:slug`** (`sneakers-souliers`, `montres-atelier`, `titane-obsidienne`, `cuirs-cousus-main`) et de la page dédiée **`/packs-duo`** (Packs Duo Montre + Chaussure à `-15%` avec choix de pointure et ajout direct au panier).
 
 ---
 

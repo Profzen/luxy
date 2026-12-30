@@ -14,6 +14,7 @@ import {
   Heart,
   LogOut,
   Maximize2,
+  Menu,
   MessageCircle,
   Minus,
   Plus,
@@ -118,14 +119,54 @@ function LiveProductsBridge({ sealedQuery, refreshQuery, onSync }) {
   return null;
 }
 
-function Storefront({ onOpenAdmin }) {
+const COLLECTION_PAGES = {
+  'sneakers-souliers': {
+    title: 'Sneakers & Souliers',
+    eyebrow: 'Collection Souliers',
+    desc: 'Des silhouettes sculptées en daim italien et caoutchouc naturel, pensées pour un confort organique au quotidien.',
+    filter: (p) => p.category === 'chaussures',
+  },
+  'montres-atelier': {
+    title: 'Montres Atelier',
+    eyebrow: 'Collection Horlogerie',
+    desc: 'Garde-temps automatiques 72h et hybrides aux finitions satinées, verre saphir bombé et bracelets cousus main.',
+    filter: (p) => p.category === 'montres',
+  },
+  'titane-obsidienne': {
+    title: 'Titane & Obsidienne',
+    eyebrow: 'Série Limitée',
+    desc: 'Nos pièces sombres et minérales aux reflets bronze et titane brossé, disponibles en séries numérotées.',
+    filter: (p) =>
+      p.category === 'montres' &&
+      (p.name.toLowerCase().includes('titane') ||
+        p.name.toLowerCase().includes('noctis') ||
+        (p.tag || '').toLowerCase().includes('limit')),
+    fallback: (p) => p.category === 'montres',
+  },
+  'cuirs-cousus-main': {
+    title: 'Cuirs Cousus Main',
+    eyebrow: 'Savoir-Faire Italien',
+    desc: 'Daim pleine fleur, tannage végétal et montages souples qui épousent le pied dès le premier pas.',
+    filter: (p) =>
+      p.category === 'chaussures' &&
+      (p.name.toLowerCase().includes('espresso') ||
+        p.name.toLowerCase().includes('dune') ||
+        (p.description || '').toLowerCase().includes('daim')),
+    fallback: (p) => p.category === 'chaussures',
+  },
+};
+
+function Storefront({ activePath, onNavigate }) {
   const [sticky, setSticky] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [heroIdx, setHeroIdx] = useState(0);
   const [mouseOffset, setMouseOffset] = useState({ x: 0, y: 0 });
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [page, setPage] = useState(1);
+  const [duoPage, setDuoPage] = useState(1);
+  const [duoSizes, setDuoSizes] = useState({});
   const PAGE_SIZE = 4;
   const [focus3DMode, setFocus3DMode] = useState('watch');
 
@@ -177,6 +218,24 @@ function Storefront({ onOpenAdmin }) {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  // Lock background scroll whenever any modal or drawer is open (fixes mobile scroll bleed)
+  useEffect(() => {
+    const anyModalOpen = Boolean(
+      quickView || cartOpen || checkoutOpen || compareOpen || accountOpen || mobileMenuOpen
+    );
+    document.body.style.overflow = anyModalOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [quickView, cartOpen, checkoutOpen, compareOpen, accountOpen, mobileMenuOpen]);
+
+  // Reset pagination when changing dedicated page
+  useEffect(() => {
+    setPage(1);
+    setDuoPage(1);
+    setMobileMenuOpen(false);
+  }, [activePath]);
 
   const fetchSealedProducts = useCallback(async () => {
     const res = await fetch('/api/realtime/products', { method: 'POST' });
@@ -505,6 +564,153 @@ function Storefront({ onOpenAdmin }) {
   const slide = HERO_SLIDES[heroIdx];
   const featuredDeal = dealProducts[0] || products[0];
 
+  // Active subpage detection
+  const isPacksDuoPage = activePath === '/packs-duo';
+  const collectionSlug = activePath.startsWith('/collection/')
+    ? activePath.replace('/collection/', '').replace(/\/$/, '')
+    : null;
+  const activeCollection = collectionSlug ? COLLECTION_PAGES[collectionSlug] || null : null;
+
+  const collectionProducts = useMemo(() => {
+    if (!activeCollection) return [];
+    const matched = products.filter(activeCollection.filter);
+    if (matched.length > 0) return matched;
+    return activeCollection.fallback ? products.filter(activeCollection.fallback) : products;
+  }, [products, activeCollection]);
+
+  const colTotalPages = Math.max(1, Math.ceil(collectionProducts.length / PAGE_SIZE));
+  const safeColPage = Math.min(page, colTotalPages);
+  const paginatedCollection = collectionProducts.slice(
+    (safeColPage - 1) * PAGE_SIZE,
+    safeColPage * PAGE_SIZE
+  );
+
+  // Curated Watch + Shoe Duo Packs (-15% bundle discount)
+  const duoPacks = useMemo(() => {
+    const watches = products.filter((p) => p.category === 'montres');
+    const shoes = products.filter((p) => p.category === 'chaussures');
+    const pairs = [];
+    watches.forEach((w, wi) => {
+      shoes.forEach((s, si) => {
+        const regular = Number(w.price) + Number(s.price);
+        const packPrice = Math.round(regular * 0.85);
+        pairs.push({
+          id: `duo-${w.id}-${s.id}`,
+          title: `Pack Duo : ${w.name.split(' ').slice(0, 2).join(' ')} × ${s.name.split(' ').slice(0, 2).join(' ')}`,
+          badge: wi === 0 && si === 0 ? 'Best-Seller Duo -15%' : 'Offre Pack -15%',
+          watch: w,
+          shoe: s,
+          regularPrice: regular,
+          packPrice,
+        });
+      });
+    });
+    return pairs;
+  }, [products]);
+
+  const DUO_PAGE_SIZE = 4;
+  const duoTotalPages = Math.max(1, Math.ceil(duoPacks.length / DUO_PAGE_SIZE));
+  const safeDuoPage = Math.min(duoPage, duoTotalPages);
+  const paginatedDuos = duoPacks.slice(
+    (safeDuoPage - 1) * DUO_PAGE_SIZE,
+    safeDuoPage * DUO_PAGE_SIZE
+  );
+
+  const addDuoToCart = (pack) => {
+    const sz = duoSizes[pack.id] || '42';
+    addToCart(
+      {
+        id: pack.watch.id,
+        name: pack.title,
+        price: pack.packPrice,
+        image_url: pack.watch.image_url,
+      },
+      `Montre + Pointure ${sz}`
+    );
+  };
+
+  const renderProductCard = (p) => {
+    const liked = wishlist.includes(p.id);
+    const compared = compareIds.includes(p.id);
+    const isCutout = (p.image_url || '').endsWith('.png');
+    return (
+      <div key={p.id} className="product-card">
+        <div className={`product-media ${isCutout ? 'is-cutout' : ''}`}>
+          {p.tag && <span className="product-pill-tag">{p.tag}</span>}
+
+          <button
+            type="button"
+            className={`bloom-wish-btn ${liked ? 'is-liked' : ''}`}
+            onClick={() => toggleWish(p.id)}
+            aria-label="Favoris"
+          >
+            <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
+          </button>
+
+          <img src={p.image_url} alt={p.name} />
+
+          <div className="stylish-cart-concern">
+            <button
+              type="button"
+              className="stylish-circle-btn"
+              onClick={() => addToCart(p)}
+              title="Ajouter au panier"
+              aria-label="Ajouter au panier"
+            >
+              <ShoppingBag size={19} />
+            </button>
+            <button
+              type="button"
+              className="stylish-circle-btn"
+              onClick={() => {
+                setQuickView(p);
+                setSelectedSize(p.specs?.sizes?.[2] || '42');
+              }}
+              title="Aperçu rapide"
+              aria-label="Aperçu rapide"
+            >
+              <Search size={19} />
+            </button>
+            <button
+              type="button"
+              className="stylish-circle-btn"
+              style={compared ? { background: 'var(--karma-grad)', color: '#fff' } : undefined}
+              onClick={() => toggleCompare(p.id)}
+              title="Comparer"
+              aria-label="Comparer"
+            >
+              <RefreshCw size={18} />
+            </button>
+          </div>
+        </div>
+
+        <div className="product-info">
+          <div className="product-info-top">
+            <h6>
+              <button
+                type="button"
+                className="text-hover-link"
+                style={{ textAlign: 'left', fontWeight: 600, fontSize: 14, textTransform: 'uppercase' }}
+                onClick={() => {
+                  setQuickView(p);
+                  setSelectedSize(p.specs?.sizes?.[2] || '42');
+                }}
+              >
+                {p.name}
+              </button>
+            </h6>
+          </div>
+          <div className="product-price-row">
+            <span className="product-price-now">{Number(p.price).toFixed(2)} €</span>
+            {p.old_price && (
+              <span className="product-price-old">{Number(p.old_price).toFixed(2)} €</span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div id="home">
       {realtimeClient && sealedProducts && (
@@ -518,35 +724,69 @@ function Storefront({ onOpenAdmin }) {
       {/* 1. KARMA FLOATING / STICKY NAVBAR */}
       <div className={`karma-header-wrap ${sticky ? 'is-sticky' : ''}`}>
         <header className="karma-header">
-          <a href="#home" className="karma-brand">
-            <img src="/favicon.svg" alt="LUXY" style={{ width: 36, height: 36 }} />
-            LUXY<span className="accent">.</span>
-          </a>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              type="button"
+              className="nav-icon-btn mobile-nav-btn"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Ouvrir le menu"
+            >
+              <Menu size={21} />
+            </button>
+            <a
+              href="/"
+              className="karma-brand"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('/');
+              }}
+            >
+              <img src="/favicon.svg" alt="LUXY" style={{ width: 36, height: 36 }} />
+              LUXY<span className="accent">.</span>
+            </a>
+          </div>
 
           <nav className="karma-nav" aria-label="Navigation">
-            <a href="#home" className="is-active">
-              Accueil
-            </a>
-            <a
-              href="#boutique"
-              onClick={() => setCategoryFilter('all')}
+            <button
+              type="button"
+              className={!isPacksDuoPage && !activeCollection ? 'is-active' : ''}
+              onClick={() => onNavigate('/')}
             >
-              Boutique
-            </a>
-            <a
-              href="#boutique"
-              onClick={() => setCategoryFilter('montres')}
+              Accueil
+            </button>
+            <button
+              type="button"
+              className={collectionSlug === 'montres-atelier' ? 'is-active' : ''}
+              onClick={() => onNavigate('/collection/montres-atelier')}
             >
               Montres
-            </a>
-            <a
-              href="#boutique"
-              onClick={() => setCategoryFilter('chaussures')}
+            </button>
+            <button
+              type="button"
+              className={collectionSlug === 'sneakers-souliers' ? 'is-active' : ''}
+              onClick={() => onNavigate('/collection/sneakers-souliers')}
             >
               Chaussures
+            </button>
+            <button
+              type="button"
+              className={isPacksDuoPage ? 'is-active' : ''}
+              onClick={() => onNavigate('/packs-duo')}
+              style={{ color: isPacksDuoPage ? 'var(--karma-orange)' : undefined }}
+            >
+              Packs Duo
+            </button>
+            <a
+              href="#focus-3d"
+              onClick={(e) => {
+                if (activePath !== '/') {
+                  e.preventDefault();
+                  onNavigate('/');
+                }
+              }}
+            >
+              Atelier 3D
             </a>
-            <a href="#focus-3d">Atelier 3D</a>
-            <a href="#offre-exclusive">Offres</a>
           </nav>
 
           <div className="karma-nav-utils">
@@ -607,6 +847,202 @@ function Storefront({ onOpenAdmin }) {
         </AnimatePresence>
       </div>
 
+      {/* Mobile Public Navigation Drawer */}
+      {mobileMenuOpen && (
+        <>
+          <div className="backdrop" onClick={() => setMobileMenuOpen(false)} />
+          <div className="mobile-nav-drawer">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span className="karma-brand" style={{ fontSize: 18 }}>
+                <img src="/favicon.svg" alt="LUXY" style={{ width: 28, height: 28 }} />
+                LUXY<span className="accent">.</span>
+              </span>
+              <button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Fermer menu">
+                <X size={20} />
+              </button>
+            </div>
+            <button type="button" onClick={() => onNavigate('/')}>Accueil</button>
+            <button type="button" onClick={() => onNavigate('/collection/montres-atelier')}>Montres Atelier</button>
+            <button type="button" onClick={() => onNavigate('/collection/sneakers-souliers')}>Sneakers &amp; Souliers</button>
+            <button type="button" onClick={() => onNavigate('/collection/titane-obsidienne')}>Titane &amp; Obsidienne</button>
+            <button type="button" onClick={() => onNavigate('/collection/cuirs-cousus-main')}>Cuirs Cousus Main</button>
+            <button type="button" style={{ color: 'var(--karma-orange)', fontWeight: 600 }} onClick={() => onNavigate('/packs-duo')}>
+              Packs Duo (-15%)
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* DEDICATED PACKS DUO PAGE (/packs-duo) */}
+      {isPacksDuoPage ? (
+        <>
+          <section className="subpage-hero">
+            <div className="container">
+              <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 8 }}>
+                <button type="button" style={{ color: '#ffba00' }} onClick={() => onNavigate('/')}>
+                  Accueil
+                </button>{' '}
+                / Packs Duo
+              </div>
+              <span className="hero-tag" style={{ background: 'rgba(255,186,0,0.2)', color: '#ffba00' }}>
+                Offre Spéciale -15%
+              </span>
+              <h1>Packs Duo Montre + Chaussure</h1>
+              <p>
+                Composez votre allure complète avec nos duos assortis (1 montre + 1 paire de souliers)
+                à tarif préférentiel atelier, livraison express offerte.
+              </p>
+            </div>
+          </section>
+
+          <section className="section-gap" style={{ paddingTop: 56 }}>
+            <div className="container">
+              <div className="duo-pack-grid">
+                {paginatedDuos.map((pack) => {
+                  const chosenSz = duoSizes[pack.id] || '42';
+                  return (
+                    <div key={pack.id} className="duo-pack-card">
+                      <div className="duo-pack-media">
+                        <img src={pack.watch.image_url} alt={pack.watch.name} />
+                        <img src={pack.shoe.image_url} alt={pack.shoe.name} />
+                        <span className="duo-pack-plus">+</span>
+                        <span className="product-pill-tag">{pack.badge}</span>
+                      </div>
+                      <div className="duo-pack-body">
+                        <h4 style={{ fontSize: 18, fontWeight: 600 }}>{pack.title}</h4>
+                        <div style={{ fontSize: 13, color: 'var(--karma-body)' }}>
+                          <div>• <strong>Montre :</strong> {pack.watch.name} ({Number(pack.watch.price)} €)</div>
+                          <div>• <strong>Soulier :</strong> {pack.shoe.name} ({Number(pack.shoe.price)} €)</div>
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Pointure de la chaussure :</div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            {(pack.shoe.specs?.sizes || ['39', '40', '41', '42', '43', '44']).map((sz) => (
+                              <button
+                                key={sz}
+                                type="button"
+                                className={`size-chip ${chosenSz === sz ? 'is-selected' : ''}`}
+                                onClick={() => setDuoSizes((prev) => ({ ...prev, [pack.id]: sz }))}
+                              >
+                                {sz}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 10 }}>
+                          <div>
+                            <span style={{ fontSize: 22, fontWeight: 700, color: 'var(--karma-ink)' }}>
+                              {pack.packPrice} €
+                            </span>
+                            <span style={{ marginLeft: 8, fontSize: 14, color: '#bbb', textDecoration: 'line-through' }}>
+                              {pack.regularPrice} €
+                            </span>
+                          </div>
+                          <button type="button" className="primary-btn" style={{ height: 42, padding: '0 20px' }} onClick={() => addDuoToCart(pack)}>
+                            <ShoppingBag size={15} /> Ajouter le Duo
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {duoPacks.length > 0 && (
+                <div className="pagination-bar">
+                  <span className="pagination-info">
+                    Affichage {(safeDuoPage - 1) * DUO_PAGE_SIZE + 1}–
+                    {Math.min(safeDuoPage * DUO_PAGE_SIZE, duoPacks.length)} sur {duoPacks.length} packs duo
+                  </span>
+                  <div className="pagination-controls">
+                    <button type="button" className="page-btn" disabled={safeDuoPage <= 1} onClick={() => setDuoPage((n) => n - 1)}>
+                      Précédent
+                    </button>
+                    {Array.from({ length: duoTotalPages }, (_, i) => i + 1).map((num) => (
+                      <button key={num} type="button" className={`page-btn ${safeDuoPage === num ? 'is-active' : ''}`} onClick={() => setDuoPage(num)}>
+                        {num}
+                      </button>
+                    ))}
+                    <button type="button" className="page-btn" disabled={safeDuoPage >= duoTotalPages} onClick={() => setDuoPage((n) => n + 1)}>
+                      Suivant
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </>
+      ) : activeCollection ? (
+        /* DEDICATED COLLECTION PAGE (/collection/:slug) */
+        <>
+          <section className="subpage-hero">
+            <div className="container">
+              <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 8 }}>
+                <button type="button" style={{ color: '#ffba00' }} onClick={() => onNavigate('/')}>
+                  Accueil
+                </button>{' '}
+                / Collections / {activeCollection.title}
+              </div>
+              <span className="hero-tag" style={{ background: 'rgba(255,186,0,0.2)', color: '#ffba00' }}>
+                {activeCollection.eyebrow}
+              </span>
+              <h1>{activeCollection.title}</h1>
+              <p>{activeCollection.desc}</p>
+            </div>
+          </section>
+
+          <section className="section-gap" style={{ paddingTop: 56 }}>
+            <div className="container">
+              <div className="catalog-controls">
+                <div className="catalog-tabs" style={{ flexWrap: 'wrap' }}>
+                  {Object.entries(COLLECTION_PAGES).map(([slug, col]) => (
+                    <button
+                      key={slug}
+                      type="button"
+                      className={`catalog-tab ${collectionSlug === slug ? 'is-active' : ''}`}
+                      onClick={() => onNavigate(`/collection/${slug}`)}
+                    >
+                      {col.title}
+                    </button>
+                  ))}
+                  <button type="button" className="catalog-tab" onClick={() => onNavigate('/packs-duo')}>
+                    Packs Duo
+                  </button>
+                </div>
+              </div>
+
+              <div className="karma-product-grid">
+                {paginatedCollection.map(renderProductCard)}
+              </div>
+
+              {collectionProducts.length > 0 && (
+                <div className="pagination-bar">
+                  <span className="pagination-info">
+                    Affichage {(safeColPage - 1) * PAGE_SIZE + 1}–
+                    {Math.min(safeColPage * PAGE_SIZE, collectionProducts.length)} sur {collectionProducts.length} pièces
+                  </span>
+                  <div className="pagination-controls">
+                    <button type="button" className="page-btn" disabled={safeColPage <= 1} onClick={() => setPage((n) => n - 1)}>
+                      Précédent
+                    </button>
+                    {Array.from({ length: colTotalPages }, (_, i) => i + 1).map((num) => (
+                      <button key={num} type="button" className={`page-btn ${safeColPage === num ? 'is-active' : ''}`} onClick={() => setPage(num)}>
+                        {num}
+                      </button>
+                    ))}
+                    <button type="button" className="page-btn" disabled={safeColPage >= colTotalPages} onClick={() => setPage((n) => n + 1)}>
+                      Suivant
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
       {/* 2. KARMA HERO BANNER (SHOE + WATCH COHABITATION IN SOFT 3D PARALLAX) */}
       <section
         className="karma-hero"
@@ -739,17 +1175,14 @@ function Storefront({ onOpenAdmin }) {
         </div>
       </section>
 
-      {/* 4. KARMA CATEGORY MOSAIC GRID */}
+      {/* 4. KARMA CATEGORY MOSAIC GRID (LINKS TO DEDICATED COLLECTION & PACK DUO PAGES) */}
       <section style={{ padding: '36px 0 64px' }}>
         <div className="container">
           <div className="mosaic-grid">
             <div className="mosaic-left">
               <div
                 className="mosaic-tile"
-                onClick={() => {
-                  setCategoryFilter('chaussures');
-                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
-                }}
+                onClick={() => onNavigate('/collection/sneakers-souliers')}
               >
                 <img src="/images/shoe-sand.jpg" alt="Sneakers organiques" />
                 <div className="mosaic-overlay">
@@ -759,10 +1192,7 @@ function Storefront({ onOpenAdmin }) {
               </div>
               <div
                 className="mosaic-tile"
-                onClick={() => {
-                  setCategoryFilter('montres');
-                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
-                }}
+                onClick={() => onNavigate('/collection/montres-atelier')}
               >
                 <img src="/images/watch-ivory.jpg" alt="Montres Champagne" />
                 <div className="mosaic-overlay">
@@ -772,10 +1202,7 @@ function Storefront({ onOpenAdmin }) {
               </div>
               <div
                 className="mosaic-tile"
-                onClick={() => {
-                  setCategoryFilter('montres');
-                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
-                }}
+                onClick={() => onNavigate('/collection/titane-obsidienne')}
               >
                 <img src="/images/watch-obsidian.jpg" alt="Montres Titane" />
                 <div className="mosaic-overlay">
@@ -785,10 +1212,7 @@ function Storefront({ onOpenAdmin }) {
               </div>
               <div
                 className="mosaic-tile"
-                onClick={() => {
-                  setCategoryFilter('chaussures');
-                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
-                }}
+                onClick={() => onNavigate('/collection/cuirs-cousus-main')}
               >
                 <img src="/images/shoe-espresso.jpg" alt="Souliers Espresso" />
                 <div className="mosaic-overlay">
@@ -800,17 +1224,17 @@ function Storefront({ onOpenAdmin }) {
 
             <div
               className="mosaic-tile mosaic-tile--tall"
-              onClick={() => document.getElementById('offre-exclusive')?.scrollIntoView({ behavior: 'smooth' })}
+              onClick={() => onNavigate('/packs-duo')}
             >
               <img src="/images/watch-hero-bg.png" alt="Offre Duo Luxy" style={{ opacity: 0.35 }} />
               <div className="mosaic-overlay" style={{ background: 'transparent' }}>
                 <span style={{ color: '#fff', fontWeight: 600 }}>Offre Duo</span>
                 <h5 style={{ fontSize: 28, marginTop: 8 }}>Montre + Chaussure</h5>
                 <p style={{ color: 'rgba(255,255,255,0.9)', fontSize: 13, margin: '8px 0 18px' }}>
-                  Composez votre duo signature et profitez de nos prix ateliers.
+                  Composez votre duo signature et profitez de nos prix ateliers (-15%).
                 </p>
                 <span className="primary-btn" style={{ background: '#222', color: '#fff', height: 42 }}>
-                  Découvrir
+                  Découvrir les duos
                 </span>
               </div>
             </div>
@@ -854,89 +1278,7 @@ function Storefront({ onOpenAdmin }) {
           </div>
 
           <div className="karma-product-grid">
-            {paginatedProducts.map((p) => {
-              const liked = wishlist.includes(p.id);
-              const compared = compareIds.includes(p.id);
-              const isCutout = (p.image_url || '').endsWith('.png');
-              return (
-                <div key={p.id} className="product-card">
-                  <div className={`product-media ${isCutout ? 'is-cutout' : ''}`}>
-                    {p.tag && <span className="product-pill-tag">{p.tag}</span>}
-
-                    {/* Bloom frosted corner Wishlist heart */}
-                    <button
-                      type="button"
-                      className={`bloom-wish-btn ${liked ? 'is-liked' : ''}`}
-                      onClick={() => toggleWish(p.id)}
-                      aria-label="Favoris"
-                    >
-                      <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
-                    </button>
-
-                    <img src={p.image_url} alt={p.name} />
-
-                    {/* Exact Stylish floating 50x50 circular buttons (15px upward reveal + 8px hover lift) */}
-                    <div className="stylish-cart-concern">
-                      <button
-                        type="button"
-                        className="stylish-circle-btn"
-                        onClick={() => addToCart(p)}
-                        title="Ajouter au panier"
-                        aria-label="Ajouter au panier"
-                      >
-                        <ShoppingBag size={19} />
-                      </button>
-                      <button
-                        type="button"
-                        className="stylish-circle-btn"
-                        onClick={() => {
-                          setQuickView(p);
-                          setSelectedSize(p.specs?.sizes?.[2] || '42');
-                        }}
-                        title="Aperçu rapide"
-                        aria-label="Aperçu rapide"
-                      >
-                        <Search size={19} />
-                      </button>
-                      <button
-                        type="button"
-                        className="stylish-circle-btn"
-                        style={compared ? { background: 'var(--karma-grad)', color: '#fff' } : undefined}
-                        onClick={() => toggleCompare(p.id)}
-                        title="Comparer"
-                        aria-label="Comparer"
-                      >
-                        <RefreshCw size={18} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="product-info">
-                    <div className="product-info-top">
-                      <h6>
-                        <button
-                          type="button"
-                          className="text-hover-link"
-                          style={{ textAlign: 'left', fontWeight: 600, fontSize: 14, textTransform: 'uppercase' }}
-                          onClick={() => {
-                            setQuickView(p);
-                            setSelectedSize(p.specs?.sizes?.[2] || '42');
-                          }}
-                        >
-                          {p.name}
-                        </button>
-                      </h6>
-                    </div>
-                    <div className="product-price-row">
-                      <span className="product-price-now">{Number(p.price).toFixed(2)} €</span>
-                      {p.old_price && (
-                        <span className="product-price-old">{Number(p.old_price).toFixed(2)} €</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+            {paginatedProducts.map(renderProductCard)}
           </div>
 
           {/* Public Catalog Pagination */}
@@ -1148,15 +1490,22 @@ function Storefront({ onOpenAdmin }) {
               </span>
               <h4>Pack Duo Luxy</h4>
               <p style={{ color: 'rgba(255,255,255,0.9)', fontSize: 13 }}>
-                1 Montre + 1 Paire de Souliers = Livraison Express &amp; Écrin offerts.
+                1 Montre + 1 Paire de Souliers = -15% + Livraison Express &amp; Écrin offerts.
               </p>
-              <a href="#boutique" className="primary-btn" style={{ background: '#222', height: 42 }}>
+              <button
+                type="button"
+                className="primary-btn"
+                style={{ background: '#222', height: 42 }}
+                onClick={() => onNavigate('/packs-duo')}
+              >
                 Voir les duos
-              </a>
+              </button>
             </div>
           </div>
         </div>
       </section>
+      </>
+      )}
 
       {/* 9. KARMA DARK FOOTER */}
       <footer className="karma-footer">
@@ -1223,21 +1572,28 @@ function Storefront({ onOpenAdmin }) {
         </div>
       </footer>
 
-      {/* BLOOM QUICK VIEW MODAL */}
+      {/* BLOOM QUICK VIEW MODAL (Responsive 2-col desktop -> 1-col mobile) */}
       {quickView && (
         <>
           <div className="backdrop" onClick={() => setQuickView(null)} />
           <div className="modal-box">
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
-              <button type="button" onClick={() => setQuickView(null)}>
+              <button type="button" onClick={() => setQuickView(null)} aria-label="Fermer">
                 <X size={20} />
               </button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.1fr', gap: 28, alignItems: 'center' }}>
+            <div className="quickview-grid">
               <img
                 src={quickView.image_url}
                 alt={quickView.name}
-                style={{ width: '100%', aspectRatio: '1/1', objectFit: 'cover', borderRadius: 12, background: '#f5f5fa' }}
+                style={{
+                  width: '100%',
+                  maxHeight: 320,
+                  aspectRatio: '1/1',
+                  objectFit: (quickView.image_url || '').endsWith('.png') ? 'contain' : 'cover',
+                  borderRadius: 12,
+                  background: '#828bb2',
+                }}
               />
               <div>
                 <span className="hero-tag" style={{ marginBottom: 10 }}>
@@ -1422,7 +1778,7 @@ function Storefront({ onOpenAdmin }) {
                 <X size={20} />
               </button>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${compareIds.length}, 1fr)`, gap: 18 }}>
+            <div className="compare-grid">
               {compareIds.map((cid) => {
                 const cp = products.find((x) => x.id === cid);
                 if (!cp) return null;
@@ -1718,29 +2074,27 @@ function Storefront({ onOpenAdmin }) {
 }
 
 export default function App() {
-  const [route, setRoute] = useState(() =>
-    window.location.pathname.startsWith(ADMIN_PATH) ? 'admin' : 'store'
-  );
+  const [pathname, setPathname] = useState(() => window.location.pathname || '/');
 
   useEffect(() => {
-    const onPop = () =>
-      setRoute(window.location.pathname.startsWith(ADMIN_PATH) ? 'admin' : 'store');
+    const onPop = () => setPathname(window.location.pathname || '/');
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const navigate = (next) => {
-    window.history.pushState({}, '', next === 'admin' ? ADMIN_PATH : '/');
-    setRoute(next);
+  const navigate = (nextPath) => {
+    window.history.pushState({}, '', nextPath);
+    setPathname(nextPath);
     window.scrollTo(0, 0);
   };
 
-  const content =
-    route === 'admin' ? (
-      <AdminPanel onBackToStore={() => navigate('store')} />
-    ) : (
-      <Storefront />
-    );
+  const isAdminRoute = pathname.startsWith(ADMIN_PATH);
+
+  const content = isAdminRoute ? (
+    <AdminPanel onBackToStore={() => navigate('/')} />
+  ) : (
+    <Storefront activePath={pathname} onNavigate={navigate} />
+  );
 
   if (realtimeClient) {
     return <RealtimeProvider client={realtimeClient}>{content}</RealtimeProvider>;
