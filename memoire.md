@@ -124,6 +124,10 @@ g:\zen\projets\luxy\
   - Refonte mobile de la modal Aperçu Rapide (`.quickview-grid` empilé 1 colonne sur mobile) et ajustement de la hauteur du trapèze orange du Hero sur mobile.
   - Ajout d’un menu burger mobile sur la boutique publique.
   - Création des pages dédiées paginées **`/collection/:slug`** (`sneakers-souliers`, `montres-atelier`, `titane-obsidienne`, `cuirs-cousus-main`) et de la page dédiée **`/packs-duo`** (Packs Duo Montre + Chaussure à `-15%` avec choix de pointure et ajout direct au panier).
+- **2026-12-30 (Hero Karma Exact & Auto-complétion Recherche)** :
+  - Intégration du fond diagonal exact de Karma (`public/images/karma-banner-bg.jpg` — diagonale haut-gauche → bas-droite avec bandes blanches).
+  - Suppression du cadre blanc et du prix sur la montre du Hero : `watch-cutout.png` flotte désormais sur **fond 100% transparent** avec ombre portée douce aux côtés de la chaussure Karma.
+  - Ajout d’une **auto-complétion en direct** sous la barre de recherche (suggestions instantanées avec miniature, catégorie, prix, ouverture directe de l’aperçu rapide au clic et validation par `Entrée`).
 
 ---
 

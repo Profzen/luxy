@@ -264,6 +264,7 @@ img {
 }
 
 .karma-search-bar {
+  position: relative;
   max-width: 1170px;
   margin: 0 auto;
   background: var(--karma-grad-rev);
@@ -272,6 +273,49 @@ img {
   align-items: center;
   gap: 12px;
   box-shadow: 0 12px 28px rgba(255, 108, 0, 0.25);
+}
+
+.search-autocomplete {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: #ffffff;
+  border: 1px solid #eceef4;
+  border-top: none;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.16);
+  max-height: 360px;
+  overflow-y: auto;
+  z-index: 70;
+}
+
+.search-ac-item {
+  width: 100%;
+  padding: 11px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  border-bottom: 1px solid #f4f5f8;
+  transition: background-color 0.2s ease;
+}
+
+.search-ac-item:last-child {
+  border-bottom: none;
+}
+
+.search-ac-item:hover {
+  background: #fff9ef;
+}
+
+.search-ac-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #828bb2;
+  flex-shrink: 0;
 }
 
 .karma-header-wrap.is-sticky .karma-search-bar {
@@ -292,49 +336,24 @@ img {
   color: rgba(255, 255, 255, 0.85);
 }
 
-/* ================= KARMA HERO BANNER (SHOE + WATCH DUO) ================= */
+/* ================= KARMA HERO BANNER (EXACT CAPTURE 1 GEOMETRY + TRANSPARENT WATCH) ================= */
 .karma-hero {
   position: relative;
   min-height: 760px;
-  padding: 148px 0 84px;
+  padding: 142px 0 84px;
   display: flex;
   align-items: center;
   overflow: hidden;
-  background: #ffffff;
-}
-
-/* Signature Karma bold diagonal orange-to-gold right wedge */
-.karma-hero-wedge {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 54%;
-  height: 100%;
-  background: linear-gradient(135deg, #ffba00 0%, #ff8c00 52%, #ff6c00 100%);
-  clip-path: polygon(22% 0, 100% 0, 100% 100%, 0% 100%);
-  pointer-events: none;
-}
-
-.karma-hero-wedge::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    -45deg,
-    rgba(255, 255, 255, 0.06) 0px,
-    rgba(255, 255, 255, 0.06) 24px,
-    transparent 24px,
-    transparent 56px
-  );
+  background: #ffffff url('/images/karma-banner-bg.jpg') center right / cover no-repeat;
 }
 
 .karma-hero-grid {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: 0.92fr 1.18fr;
+  grid-template-columns: 0.88fr 1.22fr;
   align-items: center;
-  gap: 32px;
+  gap: 24px;
 }
 
 .hero-tag {
@@ -354,16 +373,16 @@ img {
 }
 
 .karma-hero h1 {
-  font-size: clamp(38px, 5vw, 58px);
+  font-size: clamp(36px, 4.4vw, 54px);
   font-weight: 700;
   line-height: 1.12;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
 .karma-hero p {
   color: var(--karma-body);
-  max-width: 460px;
-  margin-bottom: 32px;
+  max-width: 440px;
+  margin-bottom: 30px;
 }
 
 .karma-add-bag {
@@ -395,71 +414,47 @@ img {
   transform: scale(1.08) rotate(90deg);
 }
 
-/* Soft organic 3D dual-layer Shoe + Watch stage */
+/* Soft organic 3D dual-layer Shoe + Transparent Watch stage */
 .duo-stage {
   position: relative;
-  height: 480px;
+  height: 490px;
   display: flex;
   align-items: center;
   justify-content: center;
   perspective: 1100px;
 }
 
-.duo-orb-glow {
-  position: absolute;
-  width: 380px;
-  height: 380px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0) 70%);
-  filter: blur(18px);
-  pointer-events: none;
-}
-
 .duo-shoe-layer {
   position: relative;
   z-index: 3;
-  width: min(460px, 86%);
-  filter: drop-shadow(0 32px 34px rgba(45, 20, 0, 0.28));
+  width: min(540px, 94%);
+  margin-top: 34px;
+  filter: drop-shadow(0 28px 30px rgba(45, 20, 0, 0.24));
   will-change: transform;
   animation: floatShoe 6.5s ease-in-out infinite;
 }
 
+/* 100% transparent floating watch (no white card, no price) */
 .duo-watch-layer {
   position: absolute;
-  top: 24px;
-  right: 12px;
+  top: 8px;
+  right: 8px;
   z-index: 4;
-  width: 215px;
-  padding: 16px;
-  border-radius: 28px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 26px 50px -16px rgba(34, 20, 0, 0.28);
+  width: 195px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  box-shadow: none;
+  pointer-events: none;
+  filter: drop-shadow(0 20px 24px rgba(34, 18, 0, 0.26));
   animation: floatWatch 5.4s ease-in-out infinite;
   animation-delay: -1.8s;
 }
 
 .duo-watch-layer img {
   width: 100%;
-  aspect-ratio: 1 / 1;
+  height: auto;
   object-fit: contain;
-  border-radius: 18px;
-  margin-bottom: 10px;
-}
-
-.duo-watch-caption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-family: 'Poppins', sans-serif;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--karma-ink);
-}
-
-.duo-watch-caption span:last-child {
-  color: var(--karma-orange);
 }
 
 @keyframes floatShoe {
@@ -2034,25 +2029,20 @@ img {
   .karma-hero {
     min-height: auto;
     padding: 96px 0 64px;
-  }
-  .karma-hero-wedge {
-    height: 320px;
-    clip-path: polygon(0 16%, 100% 0, 100% 100%, 0% 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #ffffff 54%, #ff9800 54.1%, #ff6c00 100%);
   }
   .duo-stage {
-    height: 310px;
+    height: 290px;
     margin-top: 10px;
   }
   .duo-shoe-layer {
-    width: 82%;
+    width: 88%;
     margin-top: 28px;
   }
   .duo-watch-layer {
-    width: 138px;
-    padding: 10px;
-    top: 0;
-    right: 4px;
-    border-radius: 18px;
+    width: 124px;
+    top: -6px;
+    right: 6px;
   }
   .hero-slider-controls {
     bottom: 14px;

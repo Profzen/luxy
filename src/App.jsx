@@ -561,6 +561,31 @@ function Storefront({ activePath, onNavigate }) {
     }
   };
 
+  const searchSuggestions = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return products.slice(0, 5);
+    return products
+      .filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q) ||
+          (p.tag || '').toLowerCase().includes(q) ||
+          (p.description || '').toLowerCase().includes(q)
+      )
+      .slice(0, 6);
+  }, [products, searchTerm]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    setSearchOpen(false);
+    if (activePath !== '/') {
+      onNavigate('/');
+      setTimeout(() => document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' }), 120);
+    } else {
+      document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
   const slide = HERO_SLIDES[heroIdx];
   const featuredDeal = dealProducts[0] || products[0];
 
@@ -819,10 +844,11 @@ function Storefront({ activePath, onNavigate }) {
           </div>
         </header>
 
-        {/* Karma Signature Slide-Down Orange-Gold Search Bar */}
+        {/* Karma Signature Slide-Down Orange-Gold Search Bar + Live Autocomplete */}
         <AnimatePresence>
           {searchOpen && (
-            <motion.div
+            <motion.form
+              onSubmit={handleSearchSubmit}
               className="karma-search-bar"
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -832,17 +858,87 @@ function Storefront({ activePath, onNavigate }) {
               <Search size={16} color="#fff" />
               <input
                 autoFocus
-                placeholder="Rechercher une montre, une sneaker, du daim..."
+                placeholder="Rechercher une montre, sneaker, daim, titane..."
                 value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  document.getElementById('boutique')?.scrollIntoView({ behavior: 'smooth' });
+                onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setSearchOpen(false);
                 }}
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  style={{ color: 'rgba(255,255,255,0.85)', fontSize: 11, fontWeight: 600 }}
+                >
+                  Effacer
+                </button>
+              )}
               <button type="button" onClick={() => setSearchOpen(false)} aria-label="Fermer recherche">
                 <X size={18} color="#fff" />
               </button>
-            </motion.div>
+
+              {/* Live Autocomplete Results Dropdown */}
+              <div className="search-autocomplete">
+                {searchSuggestions.length === 0 ? (
+                  <div style={{ padding: '16px 20px', fontSize: 13, color: '#888' }}>
+                    Aucun produit trouvé pour « {searchTerm} ».
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      style={{
+                        padding: '8px 20px',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.06em',
+                        color: '#888',
+                        background: '#fafbfe',
+                        borderBottom: '1px solid #f0f1f6',
+                      }}
+                    >
+                      {searchTerm.trim()
+                        ? `${searchSuggestions.length} suggestion(s) en direct`
+                        : 'Suggestions populaires'}
+                    </div>
+                    {searchSuggestions.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="search-ac-item"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          setQuickView(item);
+                          setSelectedSize(item.specs?.sizes?.[2] || '42');
+                        }}
+                      >
+                        <img
+                          src={item.image_url}
+                          alt={item.name}
+                          className="search-ac-thumb"
+                          style={{
+                            objectFit: (item.image_url || '').endsWith('.png') ? 'contain' : 'cover',
+                            padding: (item.image_url || '').endsWith('.png') ? 4 : 0,
+                          }}
+                        />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, color: '#222', fontSize: 14 }}>
+                            {item.name}
+                          </div>
+                          <div style={{ fontSize: 11, color: '#888', textTransform: 'capitalize' }}>
+                            {item.category} · {item.tag || 'Collection'}
+                          </div>
+                        </div>
+                        <strong style={{ color: 'var(--karma-orange)', fontSize: 14 }}>
+                          {Number(item.price).toFixed(0)} €
+                        </strong>
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            </motion.form>
           )}
         </AnimatePresence>
       </div>
@@ -1043,7 +1139,7 @@ function Storefront({ activePath, onNavigate }) {
         </>
       ) : (
         <>
-      {/* 2. KARMA HERO BANNER (SHOE + WATCH COHABITATION IN SOFT 3D PARALLAX) */}
+      {/* 2. KARMA HERO BANNER (EXACT CAPTURE 1 GEOMETRY + TRANSPARENT WATCH) */}
       <section
         className="karma-hero"
         onMouseMove={(e) => {
@@ -1055,8 +1151,6 @@ function Storefront({ activePath, onNavigate }) {
         }}
         onMouseLeave={() => setMouseOffset({ x: 0, y: 0 })}
       >
-        <div className="karma-hero-wedge" />
-
         <div className="container karma-hero-grid">
           <motion.div
             key={`text-${heroIdx}`}
@@ -1086,9 +1180,8 @@ function Storefront({ activePath, onNavigate }) {
             </div>
           </motion.div>
 
-          {/* Dual-Layer Soft 3D Shoe + Watch Cohabitation */}
+          {/* Dual-Layer Soft 3D Shoe + 100% Transparent Watch (No white box, no price) */}
           <div className="duo-stage">
-            <div className="duo-orb-glow" />
             <motion.img
               key={`shoe-${heroIdx}`}
               src={slide.shoeImg}
@@ -1112,11 +1205,10 @@ function Storefront({ activePath, onNavigate }) {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.65, delay: 0.1 }}
             >
-              <img src={slide.watchImg} alt={slide.watchLabel} />
-              <div className="duo-watch-caption">
-                <span>{slide.watchLabel}</span>
-                <span>{slide.watchPrice}</span>
-              </div>
+              <img
+                src="/images/watch-cutout.png"
+                alt="Montre Luxy"
+              />
             </motion.div>
           </div>
         </div>
