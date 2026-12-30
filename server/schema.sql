@@ -78,3 +78,20 @@ CREATE TABLE IF NOT EXISTS media_assets (
   data BYTEA NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Strict Admin allowlist (first registered admin locks /admin so public users cannot become admin)
+CREATE TABLE IF NOT EXISTS admin_users (
+  email TEXT PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Optional logged-in customer synced state (cart & wishlist across devices)
+CREATE TABLE IF NOT EXISTS user_state (
+  user_email TEXT PRIMARY KEY,
+  cart JSONB NOT NULL DEFAULT '[]'::jsonb,
+  wishlist JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_note TEXT DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS user_email TEXT DEFAULT '';

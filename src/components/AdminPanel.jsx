@@ -62,6 +62,8 @@ const EMPTY_FORM = {
 
 export default function AdminPanel({ onBackToStore }) {
   const [session, setSession] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [hasAdmin, setHasAdmin] = useState(true);
   const [authLoading, setAuthLoading] = useState(true);
   const [authMode, setAuthMode] = useState('signin');
   const [email, setEmail] = useState('');
@@ -100,16 +102,59 @@ export default function AdminPanel({ onBackToStore }) {
     setTimeout(() => setToast(''), 3500);
   };
 
+  const verifyAdminAccess = async (activeSession) => {
+    if (!activeSession?.user) {
+      setIsAdmin(false);
+      return false;
+    }
+    const headers = await getAuthHeaders();
+    const meRes = await fetch('/api/auth/me', { headers });
+    if (meRes.ok) {
+      const me = await meRes.json();
+      if (me.isAdmin) {
+        setIsAdmin(true);
+        setHasAdmin(true);
+        return true;
+      }
+    }
+    // Check if first-admin bootstrap is still open
+    const bootRes = await fetch('/api/admin/bootstrap-status');
+    const boot = bootRes.ok ? await bootRes.json() : { hasAdmin: true };
+    setHasAdmin(Boolean(boot.hasAdmin));
+    if (!boot.hasAdmin) {
+      const claimRes = await fetch('/api/admin/claim-first-admin', { method: 'POST', headers });
+      if (claimRes.ok) {
+        setIsAdmin(true);
+        setHasAdmin(true);
+        return true;
+      }
+    }
+    setIsAdmin(false);
+    return false;
+  };
+
   useEffect(() => {
     let active = true;
     async function loadSession() {
+      try {
+        const bootRes = await fetch('/api/admin/bootstrap-status');
+        if (bootRes.ok) {
+          const boot = await bootRes.json();
+          if (active) setHasAdmin(Boolean(boot.hasAdmin));
+        }
+      } catch {
+        // ignore
+      }
       if (!authClient) {
-        setAuthLoading(false);
+        if (active) setAuthLoading(false);
         return;
       }
       try {
         const res = await authClient.getSession();
-        if (active && res?.data?.user) setSession(res.data);
+        if (active && res?.data?.user) {
+          setSession(res.data);
+          await verifyAdminAccess(res.data);
+        }
       } catch {
         // Not signed in
       } finally {
@@ -140,8 +185,8 @@ export default function AdminPanel({ onBackToStore }) {
   };
 
   useEffect(() => {
-    if (session?.user) fetchAdminData();
-  }, [session]);
+    if (session?.user && isAdmin) fetchAdminData();
+  }, [session, isAdmin]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -201,6 +246,10 @@ export default function AdminPanel({ onBackToStore }) {
       const next = await authClient.getSession();
       if (next?.data?.user) {
         setSession(next.data);
+        const ok = await verifyAdminAccess(next.data);
+        if (!ok) {
+          setAuthError('Accès refusé : un administrateur existe déjà. Ce compte est un compte client.');
+        }
       } else {
         setAuthError('Compte créé — vérifiez votre email ou connectez-vous.');
       }
@@ -393,7 +442,7 @@ export default function AdminPanel({ onBackToStore }) {
     );
   }
 
-  if (!session?.user) {
+  if (!session?.user || !isAdmin) {
     return (
       <div className="cui-shell" style={{ display: 'grid', placeItems: 'center', padding: 24 }}>
         <div className="cui-card" style={{ width: 'min(440px, 100%)', padding: 32 }}>
@@ -407,87 +456,109 @@ export default function AdminPanel({ onBackToStore }) {
             </button>
           </div>
 
-          <h2 style={{ fontSize: 22, marginBottom: 6 }}>
-            {authMode === 'signin' ? 'Connexion Administrateur' : 'Créer un compte Admin'}
-          </h2>
-          <p style={{ fontSize: 13, color: 'var(--cui-muted)', marginBottom: 22 }}>
-            Authentification protégée via <strong>Neon Auth</strong> (Managed Better Auth).
-          </p>
-
-          <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {authMode === 'signup' && (
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Nom complet</label>
-                <input
-                  className="admin-input"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Ex. Admin Luxy"
-                  required
-                />
-              </div>
-            )}
+          {session?.user && !isAdmin ? (
             <div>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Email</label>
-              <input
-                type="email"
-                className="admin-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@luxy.shop"
-                required
-              />
+              <h2 style={{ fontSize: 20, marginBottom: 8, color: '#e55353' }}>Accès Administrateur Verrouillé</h2>
+              <p style={{ fontSize: 13, color: 'var(--cui-muted)', marginBottom: 20 }}>
+                Connecté en tant que <strong>{session.user.email}</strong> (compte client). Seul le compte administrateur propriétaire peut accéder à ce panneau.
+              </p>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                style={{ width: '100%', height: 40, borderRadius: 6, background: '#212631', color: '#fff', fontWeight: 600 }}
+              >
+                Se déconnecter et changer de compte
+              </button>
             </div>
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Mot de passe</label>
-              <input
-                type="password"
-                className="admin-input"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 8 caractères"
-                minLength={8}
-                required
-              />
-            </div>
+          ) : (
+            <>
+              <h2 style={{ fontSize: 22, marginBottom: 6 }}>
+                {!hasAdmin && authMode === 'signup' ? 'Initialiser le compte Admin (1 fois)' : 'Connexion Administrateur'}
+              </h2>
+              <p style={{ fontSize: 13, color: 'var(--cui-muted)', marginBottom: 22 }}>
+                {hasAdmin
+                  ? 'Espace verrouillé au compte administrateur propriétaire via Neon Auth.'
+                  : 'Premier démarrage : créez votre compte propriétaire. L’inscription admin sera ensuite verrouillée automatiquement.'}
+              </p>
 
-            {authError && (
-              <div style={{ padding: '10px 12px', borderRadius: 6, background: '#fee2e2', color: '#991b1b', fontSize: 12 }}>
-                {authError}
-              </div>
-            )}
+              <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {!hasAdmin && authMode === 'signup' && (
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Nom complet</label>
+                    <input
+                      className="admin-input"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Ex. Admin Luxy"
+                      required
+                    />
+                  </div>
+                )}
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Email</label>
+                  <input
+                    type="email"
+                    className="admin-input"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="admin@luxy.shop"
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>Mot de passe</label>
+                  <input
+                    type="password"
+                    className="admin-input"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimum 8 caractères"
+                    minLength={8}
+                    required
+                  />
+                </div>
 
-            <button
-              type="submit"
-              style={{
-                width: '100%',
-                height: 42,
-                borderRadius: 6,
-                background: '#5856d6',
-                color: '#fff',
-                fontWeight: 600,
-                fontSize: 14,
-                marginTop: 6,
-              }}
-            >
-              {authMode === 'signin' ? 'Se connecter' : 'Créer le compte & entrer'}
-            </button>
-          </form>
+                {authError && (
+                  <div style={{ padding: '10px 12px', borderRadius: 6, background: '#fee2e2', color: '#991b1b', fontSize: 12 }}>
+                    {authError}
+                  </div>
+                )}
 
-          <div style={{ marginTop: 18, textAlign: 'center', fontSize: 13 }}>
-            <button
-              type="button"
-              style={{ color: '#5856d6', fontWeight: 600 }}
-              onClick={() => {
-                setAuthMode(authMode === 'signin' ? 'signup' : 'signin');
-                setAuthError('');
-              }}
-            >
-              {authMode === 'signin'
-                ? 'Premier accès ? Créer un compte Admin'
-                : 'Déjà inscrit ? Se connecter'}
-            </button>
-          </div>
+                <button
+                  type="submit"
+                  style={{
+                    width: '100%',
+                    height: 42,
+                    borderRadius: 6,
+                    background: '#5856d6',
+                    color: '#fff',
+                    fontWeight: 600,
+                    fontSize: 14,
+                    marginTop: 6,
+                  }}
+                >
+                  {!hasAdmin && authMode === 'signup' ? 'Créer le compte Admin unique' : 'Se connecter'}
+                </button>
+              </form>
+
+              {!hasAdmin && (
+                <div style={{ marginTop: 18, textAlign: 'center', fontSize: 13 }}>
+                  <button
+                    type="button"
+                    style={{ color: '#5856d6', fontWeight: 600 }}
+                    onClick={() => {
+                      setAuthMode(authMode === 'signin' ? 'signup' : 'signin');
+                      setAuthError('');
+                    }}
+                  >
+                    {authMode === 'signin'
+                      ? 'Premier accès ? Créer le compte Admin propriétaire'
+                      : 'Déjà inscrit ? Se connecter'}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </div>
       </div>
     );

@@ -12,7 +12,9 @@ import {
   Footprints,
   Headphones,
   Heart,
+  LogOut,
   Maximize2,
+  MessageCircle,
   Minus,
   Plus,
   RefreshCw,
@@ -20,13 +22,48 @@ import {
   ShieldCheck,
   ShoppingBag,
   Truck,
+  User,
   UserCog,
   Watch,
   X,
 } from 'lucide-react';
 import OrganicSculpture3D from './components/OrganicSculpture3D';
 import AdminPanel from './components/AdminPanel';
-import { realtimeClient } from './lib/neonClient';
+import { authClient, getAuthHeaders, realtimeClient } from './lib/neonClient';
+
+const WHATSAPP_NUMBER = '22892026792';
+const LS_CART = 'luxy_guest_cart_v1';
+const LS_WISH = 'luxy_guest_wishlist_v1';
+const LS_ORDERS = 'luxy_guest_orders_v1';
+
+function readLS(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function buildWhatsAppUrl({ orderNumber, customerName, phone, address, city, note, items, total }) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const lines = [
+    `Bonjour LUXY ! Je souhaite confirmer ma commande *${orderNumber}* :`,
+    '',
+    ...items.map((it, idx) => {
+      const imgLink = it.image_url?.startsWith('http') ? it.image_url : `${origin}${it.image_url}`;
+      return `${idx + 1}. *${it.name}* (${it.variant || 'Standard'}) × ${it.qty} — ${(it.price * it.qty).toFixed(2)} €\n   Photo : ${imgLink}`;
+    }),
+    '',
+    `*Total : ${total.toFixed(2)} €*`,
+    `Client : ${customerName}${phone ? ` (${phone})` : ''}`,
+    `Livraison : ${address}, ${city}`,
+  ];
+  if (note?.trim()) {
+    lines.push(`Message : ${note.trim()}`);
+  }
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
 
 const HERO_SLIDES = [
   {
@@ -96,13 +133,14 @@ function Storefront({ onOpenAdmin }) {
   const [realtimeStatus, setRealtimeStatus] = useState('connecting');
   const [meta, setMeta] = useState({ reviews: [], faqs: [], settings: {} });
 
-  const [wishlist, setWishlist] = useState([]);
+  const [wishlist, setWishlist] = useState(() => readLS(LS_WISH, []));
   const [compareIds, setCompareIds] = useState([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [quickView, setQuickView] = useState(null);
   const [selectedSize, setSelectedSize] = useState('42');
 
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => readLS(LS_CART, []));
+  const [guestOrders, setGuestOrders] = useState(() => readLS(LS_ORDERS, []));
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [orderForm, setOrderForm] = useState({
@@ -111,9 +149,22 @@ function Storefront({ onOpenAdmin }) {
     customer_phone: '',
     shipping_address: '',
     city: '',
+    customer_note: '',
   });
   const [orderResult, setOrderResult] = useState(null);
+  const [whatsappUrl, setWhatsappUrl] = useState('');
   const [orderSubmitting, setOrderSubmitting] = useState(false);
+
+  // Optional Customer Account (Neon Auth)
+  const [customerSession, setCustomerSession] = useState(null);
+  const [accountOrders, setAccountOrders] = useState([]);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [accMode, setAccMode] = useState('signin');
+  const [accEmail, setAccEmail] = useState('');
+  const [accPassword, setAccPassword] = useState('');
+  const [accName, setAccName] = useState('');
+  const [accError, setAccError] = useState('');
+  const [stateHydrated, setStateHydrated] = useState(false);
 
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterDone, setNewsletterDone] = useState(false);
@@ -237,19 +288,198 @@ function Storefront({ onOpenAdmin }) {
   const cartCount = cart.reduce((s, i) => s + i.qty, 0);
   const cartTotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
 
+  // Always persist guest state in localStorage (works offline / without account)
+  useEffect(() => {
+    try {
+      localStorage.setItem(LS_CART, JSON.stringify(cart));
+    } catch {
+      // ignore storage quota
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LS_WISH, JSON.stringify(wishlist));
+    } catch {
+      // ignore
+    }
+  }, [wishlist]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LS_ORDERS, JSON.stringify(guestOrders));
+    } catch {
+      // ignore
+    }
+  }, [guestOrders]);
+
+  // Restore optional customer Neon Auth session & hydrate synced state from Neon Postgres
+  const syncCustomerAccount = useCallback(async (sess) => {
+    if (!sess?.user) {
+      setStateHydrated(true);
+      return;
+    }
+    const headers = await getAuthHeaders();
+    try {
+      const [stRes, ordRes] = await Promise.all([
+        fetch('/api/me/state', { headers }),
+        fetch('/api/me/orders', { headers }),
+      ]);
+      if (stRes.ok) {
+        const remote = await stRes.json();
+        const localCart = readLS(LS_CART, []);
+        const mergedCart = [...(Array.isArray(remote.cart) ? remote.cart : [])];
+        for (const item of localCart) {
+          if (!mergedCart.some((x) => x.key === item.key)) mergedCart.push(item);
+        }
+        const localWish = readLS(LS_WISH, []);
+        const mergedWish = Array.from(
+          new Set([...(Array.isArray(remote.wishlist) ? remote.wishlist : []), ...localWish])
+        );
+        setCart(mergedCart);
+        setWishlist(mergedWish);
+      }
+      if (ordRes.ok) {
+        setAccountOrders(await ordRes.json());
+      }
+    } finally {
+      setStateHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function initCustomerAuth() {
+      if (!authClient) {
+        setStateHydrated(true);
+        return;
+      }
+      try {
+        const res = await authClient.getSession();
+        if (active && res?.data?.user) {
+          setCustomerSession(res.data);
+          setOrderForm((f) => ({
+            ...f,
+            customer_name: f.customer_name || res.data.user.name || '',
+            customer_email: f.customer_email || res.data.user.email || '',
+          }));
+          await syncCustomerAccount(res.data);
+          return;
+        }
+      } catch {
+        // guest mode
+      }
+      if (active) setStateHydrated(true);
+    }
+    initCustomerAuth();
+    return () => {
+      active = false;
+    };
+  }, [syncCustomerAccount]);
+
+  // Sync cart & wishlist to Neon Postgres whenever logged in
+  useEffect(() => {
+    if (!customerSession?.user || !stateHydrated) return;
+    const timer = setTimeout(async () => {
+      const headers = { 'Content-Type': 'application/json', ...(await getAuthHeaders()) };
+      fetch('/api/me/state', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ cart, wishlist }),
+      }).catch(() => {});
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [cart, wishlist, customerSession, stateHydrated]);
+
+  const handleCustomerAuth = async (e) => {
+    e.preventDefault();
+    setAccError('');
+    if (!authClient) return;
+    try {
+      if (accMode === 'signup') {
+        const res = await authClient.signUp.email({
+          email: accEmail,
+          password: accPassword,
+          name: accName || accEmail.split('@')[0],
+        });
+        if (res.error) throw new Error(res.error.message || 'Erreur création compte');
+      } else {
+        const res = await authClient.signIn.email({ email: accEmail, password: accPassword });
+        if (res.error) throw new Error(res.error.message || 'Identifiants invalides');
+      }
+      const next = await authClient.getSession();
+      if (next?.data?.user) {
+        setCustomerSession(next.data);
+        setOrderForm((f) => ({
+          ...f,
+          customer_name: f.customer_name || next.data.user.name || '',
+          customer_email: f.customer_email || next.data.user.email || '',
+        }));
+        await syncCustomerAccount(next.data);
+      }
+    } catch (err) {
+      setAccError(err.message);
+    }
+  };
+
+  const handleCustomerSignOut = async () => {
+    if (authClient) await authClient.signOut();
+    setCustomerSession(null);
+    setAccountOrders([]);
+  };
+
   const handleCheckout = async (e) => {
     e.preventDefault();
     setOrderSubmitting(true);
     try {
+      const itemsSnapshot = [...cart];
+      const totalSnapshot = cartTotal;
+      const headers = { 'Content-Type': 'application/json', ...(await getAuthHeaders()) };
       const res = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...orderForm, items: cart }),
+        headers,
+        body: JSON.stringify({ ...orderForm, items: itemsSnapshot }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erreur commande');
+
+      const waLink = buildWhatsAppUrl({
+        orderNumber: data.order_number,
+        customerName: orderForm.customer_name,
+        phone: orderForm.customer_phone,
+        address: orderForm.shipping_address,
+        city: orderForm.city,
+        note: orderForm.customer_note,
+        items: itemsSnapshot,
+        total: totalSnapshot,
+      });
+
+      setWhatsappUrl(waLink);
       setOrderResult(data);
       setCart([]);
+
+      // Persist order locally for guest mode + refresh Neon account orders if logged in
+      const localRecord = {
+        id: data.id,
+        order_number: data.order_number,
+        total_amount: totalSnapshot,
+        status: data.status || 'en_attente',
+        created_at: data.created_at || new Date().toISOString(),
+        items: itemsSnapshot.map((i) => ({
+          product_name: i.name,
+          variant: i.variant,
+          quantity: i.qty,
+          unit_price: i.price,
+        })),
+      };
+      setGuestOrders((prev) => [localRecord, ...prev].slice(0, 30));
+      if (customerSession?.user) {
+        const ordRes = await fetch('/api/me/orders', { headers: await getAuthHeaders() });
+        if (ordRes.ok) setAccountOrders(await ordRes.json());
+      }
+
+      // Open pre-filled WhatsApp message directly
+      window.open(waLink, '_blank', 'noopener,noreferrer');
     } catch (err) {
       alert(err.message);
     } finally {
@@ -338,6 +568,15 @@ function Storefront({ onOpenAdmin }) {
               aria-label="Rechercher"
             >
               <Search size={19} />
+            </button>
+            <button
+              type="button"
+              className="nav-icon-btn"
+              onClick={() => setAccountOpen(true)}
+              title={customerSession?.user ? `Compte (${customerSession.user.email})` : 'Mon compte / Historique'}
+              aria-label="Mon compte"
+            >
+              <User size={19} color={customerSession?.user ? '#ff6c00' : undefined} />
             </button>
             <button
               type="button"
@@ -1223,74 +1462,258 @@ function Storefront({ onOpenAdmin }) {
         </>
       )}
 
-      {/* REAL CHECKOUT MODAL (WRITES TO NEON POSTGRES) */}
+      {/* REAL CHECKOUT + WHATSAPP CONFIRMATION MODAL */}
       {checkoutOpen && (
         <>
           <div className="backdrop" onClick={() => setCheckoutOpen(false)} />
-          <div className="modal-box" style={{ width: 'min(520px, 94vw)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-              <h3 style={{ fontSize: 22 }}>Finaliser la commande</h3>
+          <div className="modal-box" style={{ width: 'min(560px, 94vw)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h3 style={{ fontSize: 21 }}>Commander via WhatsApp</h3>
               <button type="button" onClick={() => setCheckoutOpen(false)}>
                 <X size={20} />
               </button>
             </div>
 
             {orderResult ? (
-              <div style={{ textAlign: 'center', padding: '18px 0' }}>
-                <CheckCircle2 size={46} color="#16a34a" style={{ margin: '0 auto 12px' }} />
-                <h4 style={{ fontSize: 20, marginBottom: 8 }}>Commande confirmée !</h4>
-                <p style={{ marginBottom: 16 }}>
-                  Référence : <strong>{orderResult.order_number}</strong> — enregistrée dans Neon Postgres.
+              <div style={{ textAlign: 'center', padding: '14px 0' }}>
+                <CheckCircle2 size={46} color="#16a34a" style={{ margin: '0 auto 10px' }} />
+                <h4 style={{ fontSize: 20, marginBottom: 6 }}>Commande enregistrée !</h4>
+                <p style={{ marginBottom: 16, fontSize: 13 }}>
+                  Référence : <strong>{orderResult.order_number}</strong>. Envoyez maintenant le
+                  message pré-rempli sur WhatsApp pour finaliser avec notre équipe.
                 </p>
-                <button type="button" className="primary-btn" onClick={() => setCheckoutOpen(false)}>
-                  Retour à la boutique
-                </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="primary-btn"
+                    style={{ background: '#25D366', boxShadow: '0 10px 24px rgba(37,211,102,0.35)' }}
+                  >
+                    <MessageCircle size={18} /> Envoyer sur WhatsApp (+228 92 02 67 92)
+                  </a>
+                  <button type="button" className="outline-btn" onClick={() => setCheckoutOpen(false)}>
+                    Retour à la boutique
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleCheckout} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {/* Cart summary preview with thumbnails */}
+                <div
+                  style={{
+                    background: '#f9f9ff',
+                    borderRadius: 8,
+                    padding: 12,
+                    maxHeight: 150,
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  {cart.map((item) => (
+                    <div key={item.key} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12 }}>
+                      <img src={item.image_url} alt={item.name} style={{ width: 38, height: 38, borderRadius: 6, objectFit: 'cover' }} />
+                      <div style={{ flex: 1 }}>
+                        <strong style={{ color: '#222' }}>{item.name}</strong> ({item.variant}) × {item.qty}
+                      </div>
+                      <strong>{(item.price * item.qty).toFixed(0)} €</strong>
+                    </div>
+                  ))}
+                </div>
+
                 <input
                   required
                   className="admin-input"
-                  placeholder="Nom complet *"
+                  placeholder="Votre nom complet *"
                   value={orderForm.customer_name}
                   onChange={(e) => setOrderForm((f) => ({ ...f, customer_name: e.target.value }))}
                 />
-                <input
-                  required
-                  type="email"
-                  className="admin-input"
-                  placeholder="Email *"
-                  value={orderForm.customer_email}
-                  onChange={(e) => setOrderForm((f) => ({ ...f, customer_email: e.target.value }))}
-                />
-                <input
-                  className="admin-input"
-                  placeholder="Téléphone"
-                  value={orderForm.customer_phone}
-                  onChange={(e) => setOrderForm((f) => ({ ...f, customer_phone: e.target.value }))}
-                />
-                <input
-                  required
-                  className="admin-input"
-                  placeholder="Adresse de livraison *"
-                  value={orderForm.shipping_address}
-                  onChange={(e) => setOrderForm((f) => ({ ...f, shipping_address: e.target.value }))}
-                />
-                <input
-                  required
-                  className="admin-input"
-                  placeholder="Ville *"
-                  value={orderForm.city}
-                  onChange={(e) => setOrderForm((f) => ({ ...f, city: e.target.value }))}
-                />
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', fontWeight: 600 }}>
-                  <span>Total à régler</span>
-                  <span>{cartTotal.toLocaleString('fr-FR')} €</span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <input
+                    required
+                    className="admin-input"
+                    placeholder="Téléphone WhatsApp *"
+                    value={orderForm.customer_phone}
+                    onChange={(e) => setOrderForm((f) => ({ ...f, customer_phone: e.target.value }))}
+                  />
+                  <input
+                    type="email"
+                    className="admin-input"
+                    placeholder="Email (optionnel)"
+                    value={orderForm.customer_email}
+                    onChange={(e) => setOrderForm((f) => ({ ...f, customer_email: e.target.value }))}
+                  />
                 </div>
-                <button type="submit" className="primary-btn" disabled={orderSubmitting}>
-                  {orderSubmitting ? 'Validation…' : 'Confirmer la commande'}
+                <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 10 }}>
+                  <input
+                    required
+                    className="admin-input"
+                    placeholder="Quartier / Adresse de livraison *"
+                    value={orderForm.shipping_address}
+                    onChange={(e) => setOrderForm((f) => ({ ...f, shipping_address: e.target.value }))}
+                  />
+                  <input
+                    required
+                    className="admin-input"
+                    placeholder="Ville *"
+                    value={orderForm.city}
+                    onChange={(e) => setOrderForm((f) => ({ ...f, city: e.target.value }))}
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  className="admin-textarea"
+                  placeholder="Message pour le vendeur (ex. heure de livraison, couleur souhaitée...)"
+                  value={orderForm.customer_note}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, customer_note: e.target.value }))}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontWeight: 600 }}>
+                  <span>Total à confirmer sur WhatsApp</span>
+                  <span>{cartTotal.toFixed(2)} €</span>
+                </div>
+                <button
+                  type="submit"
+                  className="primary-btn"
+                  disabled={orderSubmitting}
+                  style={{ background: '#25D366', boxShadow: '0 10px 24px rgba(37,211,102,0.35)' }}
+                >
+                  <MessageCircle size={17} />
+                  {orderSubmitting ? 'Préparation…' : 'Valider & Envoyer sur WhatsApp'}
                 </button>
               </form>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* OPTIONAL CUSTOMER ACCOUNT & ORDER HISTORY MODAL (GUEST localStorage + NEON AUTH) */}
+      {accountOpen && (
+        <>
+          <div className="backdrop" onClick={() => setAccountOpen(false)} />
+          <div className="modal-box" style={{ width: 'min(580px, 94vw)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h3 style={{ fontSize: 21 }}>
+                {customerSession?.user ? 'Mon Compte LUXY' : 'Mon Espace & Historique'}
+              </h3>
+              <button type="button" onClick={() => setAccountOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {customerSession?.user ? (
+              <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '12px 14px',
+                    borderRadius: 8,
+                    background: '#f4f9f4',
+                    border: '1px solid #d7ebd7',
+                    marginBottom: 18,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600, color: '#166534', fontSize: 13 }}>
+                      Synchronisé sur tous vos appareils (Neon)
+                    </div>
+                    <div style={{ fontSize: 12, color: '#555' }}>{customerSession.user.email}</div>
+                  </div>
+                  <button type="button" className="outline-btn" style={{ height: 32, padding: '0 12px' }} onClick={handleCustomerSignOut}>
+                    <LogOut size={13} /> Déconnexion
+                  </button>
+                </div>
+
+                <h5 style={{ fontSize: 15, marginBottom: 10 }}>Mes commandes ({accountOrders.length})</h5>
+                {accountOrders.length === 0 ? (
+                  <p style={{ fontSize: 13, color: '#888' }}>Aucune commande enregistrée sur ce compte.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 260, overflowY: 'auto' }}>
+                    {accountOrders.map((o) => (
+                      <div key={o.id} style={{ padding: 12, borderRadius: 8, border: '1px solid #eee', fontSize: 13 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                          <strong>{o.order_number}</strong>
+                          <span style={{ color: 'var(--karma-orange)', fontWeight: 600 }}>
+                            {Number(o.total_amount).toFixed(2)} € · {o.status}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11, color: '#888' }}>
+                          {new Date(o.created_at).toLocaleString('fr-FR')}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                <div style={{ padding: 12, borderRadius: 8, background: '#fff8eb', border: '1px solid #fde6b8', fontSize: 12, color: '#7c4a00' }}>
+                  <strong>Mode Invité actif (localStorage)</strong> : votre panier ({cartCount}), vos favoris ({wishlist.length}) et vos commandes ({guestOrders.length}) sont sauvegardés sur cet appareil. Créez un compte optionnel ci-dessous pour tout conserver en permanence même en changeant d’appareil.
+                </div>
+
+                {guestOrders.length > 0 && (
+                  <div>
+                    <h5 style={{ fontSize: 14, marginBottom: 8 }}>Vos commandes sur cet appareil ({guestOrders.length})</h5>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 150, overflowY: 'auto' }}>
+                      {guestOrders.map((o) => (
+                        <div key={o.order_number} style={{ padding: 10, borderRadius: 8, border: '1px solid #eee', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}>
+                          <span><strong>{o.order_number}</strong> · {new Date(o.created_at).toLocaleDateString('fr-FR')}</span>
+                          <strong>{Number(o.total_amount).toFixed(2)} €</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <form onSubmit={handleCustomerAuth} style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid #eee', paddingTop: 16 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>
+                    {accMode === 'signin' ? 'Connexion client (optionnelle)' : 'Créer un compte client gratuit'}
+                  </div>
+                  {accMode === 'signup' && (
+                    <input
+                      className="admin-input"
+                      placeholder="Votre nom"
+                      value={accName}
+                      onChange={(e) => setAccName(e.target.value)}
+                      required
+                    />
+                  )}
+                  <input
+                    type="email"
+                    className="admin-input"
+                    placeholder="Email"
+                    value={accEmail}
+                    onChange={(e) => setAccEmail(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="password"
+                    className="admin-input"
+                    placeholder="Mot de passe (8 car. min)"
+                    minLength={8}
+                    value={accPassword}
+                    onChange={(e) => setAccPassword(e.target.value)}
+                    required
+                  />
+                  {accError && <p style={{ fontSize: 12, color: '#e55353' }}>{accError}</p>}
+                  <button type="submit" className="primary-btn" style={{ height: 42 }}>
+                    {accMode === 'signin' ? 'Se connecter' : 'Créer mon compte client'}
+                  </button>
+                  <button
+                    type="button"
+                    style={{ fontSize: 12, color: 'var(--karma-orange)', marginTop: 4 }}
+                    onClick={() => {
+                      setAccMode(accMode === 'signin' ? 'signup' : 'signin');
+                      setAccError('');
+                    }}
+                  >
+                    {accMode === 'signin' ? 'Pas encore de compte ? S’inscrire' : 'Déjà inscrit ? Se connecter'}
+                  </button>
+                </form>
+              </div>
             )}
           </div>
         </>

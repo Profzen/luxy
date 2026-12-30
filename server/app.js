@@ -48,12 +48,28 @@ async function verifyNeonAuth(c) {
   }
 }
 
-async function requireAdmin(c) {
+async function requireAuth(c) {
   const user = await verifyNeonAuth(c);
-  if (!user) {
+  if (!user || !user.email) {
     return { error: c.json({ error: 'Authentification Neon Auth requise.' }, 401) };
   }
   return { user };
+}
+
+async function requireAdmin(c) {
+  const auth = await requireAuth(c);
+  if (auth.error) return auth;
+  const email = String(auth.user.email).toLowerCase();
+  const { rows } = await pool.query(`SELECT email FROM admin_users WHERE lower(email) = $1`, [email]);
+  if (rows.length === 0) {
+    return {
+      error: c.json(
+        { error: 'Accès refusé : ce compte est un compte client et non administrateur.' },
+        403
+      ),
+    };
+  }
+  return { user: auth.user };
 }
 
 // 3. Neon Realtime server-side query sealer
@@ -130,11 +146,101 @@ app.get('/api/health', async (c) => {
   }
 });
 
-// Verify current Neon Auth JWT
+// Verify current Neon Auth JWT + admin status
 app.get('/api/auth/me', async (c) => {
   const user = await verifyNeonAuth(c);
-  if (!user) return c.json({ authenticated: false, user: null }, 401);
-  return c.json({ authenticated: true, user });
+  if (!user) return c.json({ authenticated: false, user: null, isAdmin: false }, 401);
+  const email = String(user.email || '').toLowerCase();
+  const { rows } = await pool.query(`SELECT email FROM admin_users WHERE lower(email) = $1`, [email]);
+  return c.json({ authenticated: true, user, isAdmin: rows.length > 0 });
+});
+
+// One-time Admin bootstrap check & claim (only works when 0 admins exist)
+app.get('/api/admin/bootstrap-status', async (c) => {
+  const { rows } = await pool.query(`SELECT COUNT(*)::int AS count FROM admin_users`);
+  return c.json({ hasAdmin: rows[0].count > 0, adminCount: rows[0].count });
+});
+
+app.post('/api/admin/claim-first-admin', async (c) => {
+  const auth = await requireAuth(c);
+  if (auth.error) return auth.error;
+  const email = String(auth.user.email).toLowerCase();
+
+  const { rows } = await pool.query(`SELECT COUNT(*)::int AS count FROM admin_users`);
+  if (rows[0].count > 0) {
+    const existing = await pool.query(`SELECT email FROM admin_users WHERE lower(email) = $1`, [email]);
+    if (existing.rows.length > 0) {
+      return c.json({ isAdmin: true, email });
+    }
+    return c.json(
+      { error: 'Un administrateur existe déjà. Les nouvelles inscriptions admin sont verrouillées.' },
+      403
+    );
+  }
+
+  await pool.query(`INSERT INTO admin_users (email) VALUES ($1) ON CONFLICT DO NOTHING`, [email]);
+  return c.json({ isAdmin: true, email, claimed: true }, 201);
+});
+
+// ---------------- CUSTOMER ACCOUNT PERSISTENCE (OPTIONAL NEON AUTH) ----------------
+app.get('/api/me/state', async (c) => {
+  const auth = await requireAuth(c);
+  if (auth.error) return auth.error;
+  const email = String(auth.user.email).toLowerCase();
+  const { rows } = await pool.query(
+    `SELECT cart, wishlist, updated_at FROM user_state WHERE user_email = $1`,
+    [email]
+  );
+  return c.json(rows[0] || { cart: [], wishlist: [] });
+});
+
+app.put('/api/me/state', async (c) => {
+  const auth = await requireAuth(c);
+  if (auth.error) return auth.error;
+  const email = String(auth.user.email).toLowerCase();
+  const body = await c.req.json();
+  const cart = Array.isArray(body.cart) ? body.cart : [];
+  const wishlist = Array.isArray(body.wishlist) ? body.wishlist : [];
+
+  await pool.query(
+    `INSERT INTO user_state (user_email, cart, wishlist, updated_at)
+     VALUES ($1, $2::jsonb, $3::jsonb, now())
+     ON CONFLICT (user_email)
+     DO UPDATE SET cart = EXCLUDED.cart, wishlist = EXCLUDED.wishlist, updated_at = now()`,
+    [email, JSON.stringify(cart), JSON.stringify(wishlist)]
+  );
+  return c.json({ saved: true });
+});
+
+app.get('/api/me/orders', async (c) => {
+  const auth = await requireAuth(c);
+  if (auth.error) return auth.error;
+  const email = String(auth.user.email).toLowerCase();
+
+  const { rows } = await pool.query(
+    `SELECT o.*,
+            COALESCE(
+              json_agg(
+                json_build_object(
+                  'id', oi.id,
+                  'product_id', oi.product_id,
+                  'product_name', oi.product_name,
+                  'variant', oi.variant,
+                  'unit_price', oi.unit_price,
+                  'quantity', oi.quantity
+                )
+              ) FILTER (WHERE oi.id IS NOT NULL),
+              '[]'::json
+            ) AS items
+     FROM orders o
+     LEFT JOIN order_items oi ON oi.order_id = o.id
+     WHERE lower(o.user_email) = $1 OR lower(o.customer_email) = $1
+     GROUP BY o.id
+     ORDER BY o.id DESC
+     LIMIT 50`,
+    [email]
+  );
+  return c.json(rows);
 });
 
 // ---------------- NEON REALTIME SEALED QUERIES ----------------
@@ -338,9 +444,13 @@ app.get('/api/orders', async (c) => {
 app.post('/api/orders', async (c) => {
   const body = await c.req.json();
   const items = Array.isArray(body.items) ? body.items : [];
-  if (!body.customer_name || !body.customer_email || !body.shipping_address || !body.city || items.length === 0) {
-    return c.json({ error: 'Informations client et panier requis.' }, 400);
+  if (!body.customer_name || !body.shipping_address || !body.city || items.length === 0) {
+    return c.json({ error: 'Nom, adresse, ville et panier requis.' }, 400);
   }
+
+  const authUser = await verifyNeonAuth(c);
+  const userEmail = authUser?.email ? String(authUser.email).toLowerCase() : '';
+  const customerEmail = String(body.customer_email || userEmail || 'whatsapp@client.local').trim();
 
   const totalAmount = items.reduce(
     (sum, item) => sum + Number(item.price || item.unit_price || 0) * Number(item.qty || item.quantity || 1),
@@ -352,16 +462,18 @@ app.post('/api/orders', async (c) => {
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
-      `INSERT INTO orders (order_number, customer_name, customer_email, customer_phone, shipping_address, city, total_amount)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)
+      `INSERT INTO orders (order_number, customer_name, customer_email, customer_phone, shipping_address, city, customer_note, user_email, total_amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
        RETURNING *, pg_current_xact_id()::text AS txid`,
       [
         orderNumber,
         String(body.customer_name).trim(),
-        String(body.customer_email).trim(),
+        customerEmail,
         String(body.customer_phone || '').trim(),
         String(body.shipping_address).trim(),
         String(body.city).trim(),
+        String(body.customer_note || '').trim(),
+        userEmail,
         totalAmount,
       ]
     );
