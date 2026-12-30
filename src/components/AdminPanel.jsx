@@ -250,7 +250,7 @@ export default function AdminPanel({ onBackToStore }) {
     e.preventDefault();
     setAuthError('');
     if (!authClient) {
-      setAuthError('VITE_NEON_AUTH_URL manquant dans .env.local');
+      setAuthError('Service de connexion temporairement indisponible.');
       return;
     }
     try {
@@ -342,7 +342,7 @@ export default function AdminPanel({ onBackToStore }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload échoué');
       setForm((f) => ({ ...f, image_url: data.url }));
-      notify('Image sauvegardée dans Neon Postgres (/api/media)');
+      notify('Image importée avec succès');
     } catch (err) {
       notify(`Erreur upload : ${err.message}`);
     } finally {
@@ -367,7 +367,7 @@ export default function AdminPanel({ onBackToStore }) {
       const data = await res.json();
       if (data.description) setForm((f) => ({ ...f, description: data.description }));
       if (data.notice) setAiNotice(data.notice);
-      else notify(`Description générée via Neon AI Gateway (${data.model})`);
+      else notify('Description rédigée avec succès');
     } catch (err) {
       setAiNotice(err.message);
     } finally {
@@ -459,7 +459,7 @@ export default function AdminPanel({ onBackToStore }) {
   if (authLoading) {
     return (
       <div className="cui-shell" style={{ display: 'grid', placeItems: 'center' }}>
-        <p>Vérification de session Neon Auth…</p>
+        <p>Chargement de votre espace…</p>
       </div>
     );
   }
@@ -471,7 +471,7 @@ export default function AdminPanel({ onBackToStore }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, fontSize: 18 }}>
               <img src="/favicon.svg" alt="LUXY" style={{ width: 32, height: 32 }} />
-              LUXY <span style={{ color: '#5856d6' }}>COREUI</span>
+              LUXY <span style={{ color: '#5856d6' }}>ATELIER</span>
             </div>
             <button type="button" className="outline-btn" style={{ height: 34, padding: '0 14px' }} onClick={onBackToStore}>
               <ArrowLeft size={14} /> Boutique
@@ -482,7 +482,7 @@ export default function AdminPanel({ onBackToStore }) {
             <div>
               <h2 style={{ fontSize: 20, marginBottom: 8, color: '#e55353' }}>Accès Administrateur Verrouillé</h2>
               <p style={{ fontSize: 13, color: 'var(--cui-muted)', marginBottom: 20 }}>
-                Connecté en tant que <strong>{session.user.email}</strong> (compte client). Seul le compte administrateur propriétaire peut accéder à ce panneau.
+                Connecté en tant que <strong>{session.user.email}</strong> (compte client). Seul le compte administrateur propriétaire peut accéder à cet espace.
               </p>
               <button
                 type="button"
@@ -495,12 +495,12 @@ export default function AdminPanel({ onBackToStore }) {
           ) : (
             <>
               <h2 style={{ fontSize: 22, marginBottom: 6 }}>
-                {!hasAdmin && authMode === 'signup' ? 'Initialiser le compte Admin (1 fois)' : 'Connexion Administrateur'}
+                {!hasAdmin && authMode === 'signup' ? 'Initialiser le compte Admin' : 'Connexion Administrateur'}
               </h2>
               <p style={{ fontSize: 13, color: 'var(--cui-muted)', marginBottom: 22 }}>
                 {hasAdmin
-                  ? 'Espace verrouillé au compte administrateur propriétaire via Neon Auth.'
-                  : 'Premier démarrage : créez votre compte propriétaire. L’inscription admin sera ensuite verrouillée automatiquement.'}
+                  ? 'Connectez-vous avec vos identifiants administrateur pour gérer votre boutique.'
+                  : 'Premier démarrage : créez votre compte propriétaire. L’inscription admin sera ensuite verrouillée.'}
               </p>
 
               <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1014,7 +1014,7 @@ export default function AdminPanel({ onBackToStore }) {
                   <div>
                     <div>Activité Boutique &amp; Répartition</div>
                     <div style={{ fontSize: 12, fontWeight: 400, color: 'var(--cui-muted)' }}>
-                      Synchronisé en direct avec Lakebase Postgres (Neon production)
+                      Vue d’ensemble des ventes, du catalogue et des commandes en cours
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
@@ -1036,22 +1036,7 @@ export default function AdminPanel({ onBackToStore }) {
                 </div>
 
                 <div className="cui-card-body">
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 20 }}>
-                    <span className="status-pill" style={{ background: health?.postgres?.connected ? '#dcfce7' : '#fee2e2', color: '#166534' }}>
-                      <Database size={13} /> Postgres {health?.postgres?.connected ? 'Connecté' : 'Off'}
-                    </span>
-                    <span className="status-pill" style={{ background: '#dcfce7', color: '#166534' }}>
-                      <ShieldCheck size={13} /> Neon Auth Actif
-                    </span>
-                    <span className="status-pill" style={{ background: health?.realtime?.configured ? '#dcfce7' : '#fef3c7', color: '#166534' }}>
-                      <Radio size={13} /> Realtime Live
-                    </span>
-                    <span className="status-pill" style={{ background: aiStatus?.enabledModels > 0 ? '#dcfce7' : '#fef3c7', color: aiStatus?.enabledModels > 0 ? '#166534' : '#92400e' }}>
-                      <Sparkles size={13} /> AI Gateway {aiStatus?.enabledModels > 0 ? `${aiStatus.enabledModels} modèles` : 'Crédits requis'}
-                    </span>
-                  </div>
-
-                  {/* Smooth SVG Traffic Curve (CoreUI visual signature) */}
+                  {/* Smooth SVG Traffic Curve */}
                   <svg viewBox="0 0 800 180" style={{ width: '100%', height: 170 }} preserveAspectRatio="none">
                     {[30, 75, 120, 165].map((y) => (
                       <line key={y} x1="0" y1={y} x2="800" y2={y} stroke="var(--cui-border)" strokeWidth="1" />
@@ -1076,7 +1061,7 @@ export default function AdminPanel({ onBackToStore }) {
                   </svg>
                 </div>
 
-                {/* CoreUI 4-column Progress Thin Footer */}
+                {/* 4-column Progress Thin Footer */}
                 <div
                   className="cui-card-footer"
                   style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 20, textAlign: 'center' }}
@@ -1103,8 +1088,17 @@ export default function AdminPanel({ onBackToStore }) {
                     </div>
                   </div>
                   <div>
-                    <div style={{ fontSize: 12, color: 'var(--cui-muted)' }}>Services Neon</div>
-                    <strong>4 / 4 câblés (100%)</strong>
+                    <div style={{ fontSize: 12, color: 'var(--cui-muted)' }}>Disponibilité Stock</div>
+                    <strong>
+                      {stats.total_products
+                        ? Math.round(
+                            ((Number(stats.total_products) - Number(stats.low_stock_count || 0)) /
+                              Number(stats.total_products)) *
+                              100
+                          )
+                        : 100}
+                      % disponible
+                    </strong>
                     <div className="cui-progress-thin">
                       <span style={{ width: '100%', background: '#5856d6' }} />
                     </div>
@@ -1381,10 +1375,10 @@ export default function AdminPanel({ onBackToStore }) {
           )}
         </main>
 
-        {/* CoreUI Footer */}
+        {/* Admin Footer */}
         <footer className="cui-footer">
-          <span>LUXY © {new Date().getFullYear()} · Back-Office CoreUI</span>
-          <span>Propulsé par Neon Postgres, Auth, Realtime &amp; AI Gateway</span>
+          <span>LUXY Atelier © {new Date().getFullYear()}</span>
+          <span>Espace de gestion boutique</span>
         </footer>
       </div>
 
@@ -1497,7 +1491,7 @@ export default function AdminPanel({ onBackToStore }) {
                     onClick={handleGenerateAI}
                     disabled={aiLoading}
                   >
-                    <Sparkles size={13} /> {aiLoading ? 'Génération…' : 'Rédiger avec Neon AI'}
+                    <Sparkles size={13} /> {aiLoading ? 'Rédaction…' : 'Aide à la rédaction'}
                   </button>
                 </div>
                 <textarea

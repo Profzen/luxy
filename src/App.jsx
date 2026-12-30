@@ -69,9 +69,9 @@ function buildWhatsAppUrl({ orderNumber, customerName, phone, address, city, not
 
 const HERO_SLIDES = [
   {
-    tag: 'Collection Karma × Luxy',
+    tag: 'Collection Signature LUXY',
     title: 'Nouvelle Collection Montres & Souliers!',
-    desc: 'La sneaker iconique Karma rencontre la précision horlogère Luxy. Deux univers sculptés pour cohabiter avec douceur, équilibre et allure.',
+    desc: 'L’alliance de la précision horlogère et du confort sculptural. Deux univers pensés pour cohabiter avec douceur, équilibre et allure.',
     shoeImg: '/images/karma-shoe-hero.png',
     watchImg: '/images/watch-cutout.png',
     watchLabel: 'Luxy Smart Pulse',
@@ -1185,7 +1185,7 @@ function Storefront({ activePath, onNavigate }) {
             <motion.img
               key={`shoe-${heroIdx}`}
               src={slide.shoeImg}
-              alt="Chaussure phare Luxy Karma"
+              alt="Sneaker phare LUXY"
               className="duo-shoe-layer"
               style={{
                 borderRadius: heroIdx === 1 ? 26 : 0,
@@ -1340,8 +1340,8 @@ function Storefront({ activePath, onNavigate }) {
           <div className="section-title-box">
             <h2>Dernières Arrivées</h2>
             <p>
-              Nos montres et chaussures publiées en direct depuis la base Neon — survol rapide style
-              Bloom et sélection instantanée.
+              Découvrez nos montres et souliers disponibles en séries choisies, avec aperçu rapide
+              et sélection instantanée.
             </p>
           </div>
 
@@ -1365,7 +1365,7 @@ function Storefront({ activePath, onNavigate }) {
 
             <div className="live-indicator">
               <span className="live-dot" />
-              Catalogue synchronisé ({realtimeStatus === 'live' ? 'Neon Realtime Live' : 'Neon Postgres'})
+              Stocks mis à jour en temps réel
             </div>
           </div>
 
@@ -1606,8 +1606,8 @@ function Storefront({ activePath, onNavigate }) {
             <div>
               <h6>À propos de LUXY</h6>
               <p>
-                Boutique spécialisée en montres et chaussures inspirée par la fluidité organique.
-                Catalogue et commandes propulsés en temps réel par Neon.
+                Maison indépendante dédiée aux montres de caractère et aux souliers organiques,
+                conçus avec exigence pour traverser les saisons.
               </p>
             </div>
 
@@ -1628,7 +1628,7 @@ function Storefront({ activePath, onNavigate }) {
               </form>
               {newsletterDone && (
                 <p style={{ color: '#ffba00', fontSize: 12, marginTop: 8 }}>
-                  Inscrit avec succès dans Neon Postgres !
+                  Merci ! Vous êtes bien inscrit à nos avant-premières.
                 </p>
               )}
             </div>
@@ -1659,7 +1659,7 @@ function Storefront({ activePath, onNavigate }) {
           </div>
 
           <div className="footer-bottom">
-            © {new Date().getFullYear()} LUXY — Montres &amp; Chaussures · Propulsé par Neon Postgres, Auth, Realtime &amp; AI Gateway
+            © {new Date().getFullYear()} LUXY — Montres &amp; Chaussures · Tous droits réservés.
           </div>
         </div>
       </footer>
@@ -2061,7 +2061,7 @@ function Storefront({ activePath, onNavigate }) {
                 >
                   <div>
                     <div style={{ fontWeight: 600, color: '#166534', fontSize: 13 }}>
-                      Synchronisé sur tous vos appareils (Neon)
+                      Compte connecté · Historique synchronisé
                     </div>
                     <div style={{ fontSize: 12, color: '#555' }}>{customerSession.user.email}</div>
                   </div>
@@ -2094,7 +2094,7 @@ function Storefront({ activePath, onNavigate }) {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
                 <div style={{ padding: 12, borderRadius: 8, background: '#fff8eb', border: '1px solid #fde6b8', fontSize: 12, color: '#7c4a00' }}>
-                  <strong>Mode Invité actif (localStorage)</strong> : votre panier ({cartCount}), vos favoris ({wishlist.length}) et vos commandes ({guestOrders.length}) sont sauvegardés sur cet appareil. Créez un compte optionnel ci-dessous pour tout conserver en permanence même en changeant d’appareil.
+                  <strong>Navigation sans compte</strong> : votre panier ({cartCount}), vos favoris ({wishlist.length}) et vos commandes récentes ({guestOrders.length}) sont conservés sur cet appareil. Créez un compte gratuit ci-dessous pour tout retrouver sur tous vos appareils.
                 </div>
 
                 {guestOrders.length > 0 && (

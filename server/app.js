@@ -51,7 +51,7 @@ async function verifyNeonAuth(c) {
 async function requireAuth(c) {
   const user = await verifyNeonAuth(c);
   if (!user || !user.email) {
-    return { error: c.json({ error: 'Authentification Neon Auth requise.' }, 401) };
+    return { error: c.json({ error: 'Connexion requise pour effectuer cette action.' }, 401) };
   }
   return { user };
 }
@@ -403,7 +403,7 @@ app.post('/api/upload', async (c) => {
   const mimeType = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
   const buffer = Buffer.from(match[3], 'base64');
   if (buffer.length > 3.5 * 1024 * 1024) {
-    return c.json({ error: 'Image trop lourde (max 3.5 Mo pour Vercel serverless).' }, 400);
+    return c.json({ error: 'Image trop lourde (taille maximale : 3,5 Mo).' }, 400);
   }
   const { rows } = await pool.query(
     `INSERT INTO media_assets (mime_type, data) VALUES ($1, $2) RETURNING id`,
@@ -634,9 +634,7 @@ app.post('/api/ai/generate-copy', async (c) => {
       return c.json({
         source: 'fallback',
         description: fallback,
-        notice:
-          'Neon AI Gateway est connecté mais aucun modèle n’est activé tant que des crédits AI Gateway ne sont pas ajoutés sur Neon Billing.',
-        recoveryUrl: modelsJson.data?.[0]?.recovery_url || null,
+        notice: 'Suggestion générée automatiquement — vous pouvez l’ajuster librement.',
       });
     }
 
