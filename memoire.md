@@ -136,6 +136,7 @@ g:\zen\projets\luxy\
 - **2026-12-31 (Confirmation Mot de Passe)** : Ajout du champ obligatoire « Confirmer le mot de passe » avec vérification de correspondance lors de la création de compte client (et création admin initiale).
 - **2026-12-31 (Devise FCFA Globale)** : Passage complet de toute la boutique, du back-office, du panier, des packs duo et des messages WhatsApp en **FCFA** (`src/lib/formatPrice.js`) et mise à jour des prix initiaux en base en FCFA. Règle permanente : tous les prix sont toujours en **FCFA** (jamais en €).
 - **2026-12-31 (Palette de 6 Couleurs sur Cartes Montres & Chaussures)** : Ajout d’une ligne de 6 carrés de couleur (`src/lib/colors.js`, `specs.colors` JSONB) directement sous les pointures sur les cartes chaussures, sous le prix sur les cartes montres, dans l’Aperçu Rapide et dans l’éditeur produit Admin. La couleur choisie suit dans le panier, les commandes et le message WhatsApp.
+- **2026-12-31 (Upload Direct Signé Cloudinary)** : Branchement de **Cloudinary** (`cloudName: diq5m1p2u`, dossier `luxy`) via signature SHA-1 côté serveur (`POST /api/upload/signature`) et envoi direct navigateur → Cloudinary (`f_auto,q_auto`) sur tous les champs d’upload Admin (Produits + Hero + Offre Exclusive), avec aperçu local instantané (`URL.createObjectURL`) et contournement total de la limite 4,5 Mo de Vercel Serverless.
 
 ---
 

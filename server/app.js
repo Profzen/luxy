@@ -389,7 +389,47 @@ app.delete('/api/products/:id', async (c) => {
   return c.json({ deleted: true, ...rows[0] });
 });
 
-// ---------------- PERSISTENT IMAGE UPLOAD (Postgres BYTEA -> /api/media/:id) ----------------
+// ---------------- CLOUDINARY SIGNED DIRECT UPLOAD + FALLBACK ----------------
+function getCloudinaryConfig() {
+  let cloudName = process.env.CLOUDINARY_CLOUD_NAME || '';
+  let apiKey = process.env.CLOUDINARY_API_KEY || '';
+  let apiSecret = process.env.CLOUDINARY_API_SECRET || '';
+  if ((!cloudName || !apiKey || !apiSecret) && process.env.CLOUDINARY_URL) {
+    try {
+      const parsed = new URL(process.env.CLOUDINARY_URL);
+      cloudName = cloudName || parsed.hostname;
+      apiKey = apiKey || decodeURIComponent(parsed.username);
+      apiSecret = apiSecret || decodeURIComponent(parsed.password);
+    } catch {
+      // ignore malformed url
+    }
+  }
+  return { cloudName, apiKey, apiSecret };
+}
+
+app.post('/api/upload/signature', async (c) => {
+  const auth = await requireAdmin(c);
+  if (auth.error) return auth.error;
+
+  const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
+  if (!cloudName || !apiKey || !apiSecret) {
+    return c.json({ configured: false }, 200);
+  }
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = 'luxy';
+  const toSign = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
+  const signature = crypto.createHash('sha1').update(toSign).digest('hex');
+
+  return c.json({
+    configured: true,
+    cloudName,
+    apiKey,
+    timestamp,
+    folder,
+    signature,
+  });
+});
+
 app.post('/api/upload', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;

@@ -133,6 +133,7 @@ export default function AdminPanel({ onBackToStore }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiNotice, setAiNotice] = useState('');
   const [toast, setToast] = useState('');
@@ -339,6 +340,7 @@ export default function AdminPanel({ onBackToStore }) {
 
   const openCreateModal = (defaultCat = 'montres') => {
     setAiNotice('');
+    setUploadError('');
     setForm({
       ...EMPTY_FORM,
       category: defaultCat,
@@ -350,6 +352,7 @@ export default function AdminPanel({ onBackToStore }) {
 
   const openEditModal = (p) => {
     setAiNotice('');
+    setUploadError('');
     const specs = p.specs || {};
     setForm({
       id: p.id,
@@ -381,36 +384,89 @@ export default function AdminPanel({ onBackToStore }) {
     setModalOpen(true);
   };
 
-  const uploadImageToField = async (file, onUrl) => {
+  const uploadImageToField = async (file, onUrl, inputEl = null) => {
     if (!file) return;
+    setUploadError('');
     setUploading(true);
+
+    // 1. Immediate local preview so the user sees the selected photo right away
+    const localPreview = URL.createObjectURL(file);
+    onUrl(localPreview);
+
     try {
+      const authHeaders = await getAuthHeaders();
+      // 2. Request a signed Cloudinary upload token (bypasses serverless payload size limits)
+      const sigRes = await fetch('/api/upload/signature', {
+        method: 'POST',
+        headers: authHeaders,
+      });
+
+      if (sigRes.ok) {
+        const sig = await sigRes.json();
+        if (sig.configured) {
+          const fd = new FormData();
+          fd.append('file', file);
+          fd.append('api_key', sig.apiKey);
+          fd.append('timestamp', String(sig.timestamp));
+          fd.append('folder', sig.folder);
+          fd.append('signature', sig.signature);
+
+          const cloudRes = await fetch(
+            `https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`,
+            { method: 'POST', body: fd }
+          );
+          const cloudData = await cloudRes.json();
+          if (!cloudRes.ok || !cloudData.secure_url) {
+            throw new Error(cloudData.error?.message || 'Échec de l’envoi de l’image');
+          }
+          const optimizedUrl = cloudData.secure_url.replace(
+            '/image/upload/',
+            '/image/upload/f_auto,q_auto/'
+          );
+          onUrl(optimizedUrl);
+          URL.revokeObjectURL(localPreview);
+          notify('Image importée avec succès');
+          return;
+        }
+      }
+
+      // 3. Fallback: upload to /api/upload
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
         reader.onerror = reject;
         reader.readAsDataURL(file);
       });
-      const headers = { 'Content-Type': 'application/json', ...(await getAuthHeaders()) };
       const res = await fetch('/api/upload', {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({ dataUrl }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Upload échoué');
+      const text = await res.text();
+      let data = {};
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error('Fichier trop volumineux — vérifiez la configuration média.');
+      }
+      if (!res.ok) throw new Error(data.error || 'Import échoué');
       onUrl(data.url);
+      URL.revokeObjectURL(localPreview);
       notify('Image importée avec succès');
     } catch (err) {
+      setUploadError(err.message || 'Erreur lors de l’import de l’image.');
       notify(`Erreur upload : ${err.message}`);
     } finally {
       setUploading(false);
+      if (inputEl) inputEl.value = '';
     }
   };
 
   const handleImageFile = async (e) => {
-    await uploadImageToField(e.target.files?.[0], (url) =>
-      setForm((f) => ({ ...f, image_url: url }))
+    await uploadImageToField(
+      e.target.files?.[0],
+      (url) => setForm((f) => ({ ...f, image_url: url })),
+      e.target
     );
   };
 
@@ -1613,8 +1669,10 @@ export default function AdminPanel({ onBackToStore }) {
                               accept="image/*"
                               hidden
                               onChange={(e) =>
-                                uploadImageToField(e.target.files?.[0], (url) =>
-                                  setSiteForm((s) => ({ ...s, [field.key]: url }))
+                                uploadImageToField(
+                                  e.target.files?.[0],
+                                  (url) => setSiteForm((s) => ({ ...s, [field.key]: url })),
+                                  e.target
                                 )
                               }
                             />
@@ -1664,8 +1722,10 @@ export default function AdminPanel({ onBackToStore }) {
                             accept="image/*"
                             hidden
                             onChange={(e) =>
-                              uploadImageToField(e.target.files?.[0], (url) =>
-                                setSiteForm((s) => ({ ...s, dealBgImage: url }))
+                              uploadImageToField(
+                                e.target.files?.[0],
+                                (url) => setSiteForm((s) => ({ ...s, dealBgImage: url })),
+                                e.target
                               )
                             }
                           />
@@ -2020,23 +2080,29 @@ export default function AdminPanel({ onBackToStore }) {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '76px 1fr', gap: 12, alignItems: 'center' }}>
-                <img
-                  src={form.image_url}
-                  alt="Aperçu"
-                  style={{ width: 76, height: 76, borderRadius: 8, objectFit: 'cover', border: '1px solid #eee' }}
-                />
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    className="admin-input"
-                    value={form.image_url}
-                    onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
+              <div>
+                <div style={{ display: 'grid', gridTemplateColumns: '76px 1fr', gap: 12, alignItems: 'center' }}>
+                  <img
+                    src={form.image_url}
+                    alt="Aperçu"
+                    style={{ width: 76, height: 76, borderRadius: 8, objectFit: 'cover', border: '1px solid #eee', background: '#f5f6fa' }}
                   />
-                  <label className="outline-btn" style={{ height: 40, padding: '0 14px', cursor: 'pointer', flexShrink: 0 }}>
-                    <Upload size={14} /> {uploading ? '…' : 'Importer'}
-                    <input type="file" accept="image/*" hidden onChange={handleImageFile} />
-                  </label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="admin-input"
+                      value={form.image_url}
+                      onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
+                      placeholder="URL de l'image ou cliquez sur Importer"
+                    />
+                    <label className="outline-btn" style={{ height: 40, padding: '0 14px', cursor: 'pointer', flexShrink: 0 }}>
+                      <Upload size={14} /> {uploading ? 'Envoi…' : 'Importer'}
+                      <input type="file" accept="image/*" hidden onChange={handleImageFile} />
+                    </label>
+                  </div>
                 </div>
+                {uploadError && (
+                  <p style={{ fontSize: 12, color: '#e55353', marginTop: 6 }}>{uploadError}</p>
+                )}
               </div>
 
               <div>
