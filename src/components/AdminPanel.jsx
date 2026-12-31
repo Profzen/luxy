@@ -578,8 +578,11 @@ export default function AdminPanel({ onBackToStore }) {
 
   const handleSaveProduct = async (e) => {
     e.preventDefault();
-    if (uploading || String(form.image_url || '').startsWith('blob:')) {
-      setUploadError('Veuillez patienter la fin de l’import de l’image avant de publier.');
+    const hasPendingColorBlob = (form.colors || []).some((c) =>
+      String(c.image_url || '').startsWith('blob:')
+    );
+    if (uploading || String(form.image_url || '').startsWith('blob:') || hasPendingColorBlob) {
+      setUploadError('Veuillez patienter la fin de l’import des images avant de publier.');
       return;
     }
     setSaving(true);
@@ -674,8 +677,15 @@ export default function AdminPanel({ onBackToStore }) {
         notify('Maximum 6 couleurs par article.');
         return f;
       }
-      return { ...f, colors: [...f.colors, colorObj] };
+      return { ...f, colors: [...f.colors, { ...colorObj, image_url: '' }] };
     });
+  };
+
+  const setColorImage = (hex, url) => {
+    setForm((f) => ({
+      ...f,
+      colors: f.colors.map((c) => (c.hex === hex ? { ...c, image_url: url } : c)),
+    }));
   };
 
   if (authLoading) {
@@ -2157,12 +2167,12 @@ export default function AdminPanel({ onBackToStore }) {
                 </div>
               )}
 
-              {/* Color Palette Picker (up to 6 square swatches for both Watches & Shoes) */}
+              {/* Color Palette Picker + Per-Color Image Upload (up to 6 colors) */}
               <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--cui-border)', background: 'var(--cui-bg)' }}>
                 <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
-                  Palette de couleurs ({form.colors.length}/6 max)
+                  Palette de couleurs ({form.colors.length}/6 max) — cliquez pour activer, puis importez la photo de chaque couleur
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                   {PRESET_COLORS.map((c) => {
                     const active = form.colors.some((x) => x.hex === c.hex);
                     return (
@@ -2184,8 +2194,8 @@ export default function AdminPanel({ onBackToStore }) {
                       >
                         <span
                           style={{
-                            width: 16,
-                            height: 16,
+                            width: 15,
+                            height: 15,
                             borderRadius: 4,
                             background: c.hex,
                             border: '1px solid rgba(0,0,0,0.2)',
@@ -2195,6 +2205,68 @@ export default function AdminPanel({ onBackToStore }) {
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Per-color image upload grid (thumbnail + Import button, no raw URLs) */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8 }}>
+                  {form.colors.map((c) => (
+                    <div
+                      key={c.hex}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: 8,
+                        borderRadius: 8,
+                        background: 'var(--cui-surface)',
+                        border: '1px solid var(--cui-border)',
+                      }}
+                    >
+                      <img
+                        src={c.image_url || form.image_url}
+                        alt={c.name}
+                        style={{
+                          width: 42,
+                          height: 42,
+                          borderRadius: 6,
+                          objectFit: 'cover',
+                          background: '#f5f6fa',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, marginBottom: 4 }}>
+                          <span style={{ width: 10, height: 10, borderRadius: 3, background: c.hex, border: '1px solid rgba(0,0,0,0.2)', flexShrink: 0 }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
+                        </div>
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            fontSize: 10,
+                            fontWeight: 600,
+                            color: '#5856d6',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Upload size={11} /> {c.image_url ? 'Changer' : 'Photo'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={(e) =>
+                              uploadImageToField(
+                                e.target.files?.[0],
+                                (url) => setColorImage(c.hex, url),
+                                e.target
+                              )
+                            }
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 

@@ -142,6 +142,24 @@ function isSafeImageUrl(url) {
   );
 }
 
+function sanitizeSpecs(rawSpecs) {
+  if (!rawSpecs || typeof rawSpecs !== 'object') return {};
+  const clean = { ...rawSpecs };
+  if (Array.isArray(clean.colors)) {
+    clean.colors = clean.colors.slice(0, 6).map((c) => {
+      const entry = {
+        name: sanitizeText(c?.name, 40),
+        hex: /^#[0-9a-fA-F]{3,8}$/.test(String(c?.hex || '')) ? String(c.hex) : '#1C1B19',
+      };
+      if (c?.image_url && isSafeImageUrl(c.image_url)) {
+        entry.image_url = String(c.image_url).trim();
+      }
+      return entry;
+    });
+  }
+  return clean;
+}
+
 function parsePositiveId(raw) {
   const n = Number(raw);
   return Number.isInteger(n) && n > 0 ? n : null;
@@ -409,7 +427,7 @@ app.post('/api/products', async (c) => {
       body.old_price && Number(body.old_price) > 0 ? Number(body.old_price) : null,
       sanitizeText(body.description, 1500),
       imageUrl,
-      JSON.stringify(body.specs || {}),
+      JSON.stringify(sanitizeSpecs(body.specs)),
       Math.max(0, Math.min(10000, Number.isFinite(Number(body.stock)) ? Math.floor(Number(body.stock)) : 10)),
       Boolean(body.featured),
       Boolean(body.is_deal),
@@ -457,7 +475,7 @@ app.put('/api/products/:id', async (c) => {
         : null,
       body.description !== undefined ? sanitizeText(body.description, 1500) : null,
       safeImg,
-      body.specs ? JSON.stringify(body.specs) : null,
+      body.specs ? JSON.stringify(sanitizeSpecs(body.specs)) : null,
       body.stock !== undefined ? Math.max(0, Math.min(10000, Math.floor(Number(body.stock)))) : null,
       body.featured !== undefined ? Boolean(body.featured) : null,
       body.is_deal !== undefined ? Boolean(body.is_deal) : null,

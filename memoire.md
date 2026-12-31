@@ -162,6 +162,10 @@ g:\zen\projets\luxy\
     - Rate Limiting glissant par IP (120 req/min API, 12 commandes / 15 min, 10 newsletter / 15 min, 40 req/min admin, 25 req/min upload) + garde taille requête (`Content-Length`).
     - CORS strict par liste blanche exacte (plus de wildcard `*.vercel.app`).
     - JWT `EdDSA` strict (`jose`), protection admin sur `?all=1` et `/api/ai/status`, `/api/health` minimal sans fuite d’URL internes, validation/sanitisation de tous les champs & URLs d’images (`isSafeImageUrl`), gestionnaire d’erreurs global sans fuite SQL.
+- **2026-12-31 (Photo Spécifique par Couleur — Synchronisation Bout-en-Bout)** :
+  - Chaque couleur activée dans `specs.colors` (`{ name, hex, image_url }`) possède désormais son propre import photo direct Cloudinary dans le formulaire produit Admin (aperçu miniature par couleur, sans URL brute, validé côté serveur par `sanitizeSpecs`).
+  - Sur la boutique publique (cartes produits + Aperçu Rapide), cliquer sur un carré de couleur change immédiatement l’image affichée pour la photo de cette couleur.
+  - Lors de l’ajout au panier, la **photo exacte de la couleur**, la **pastille couleur + nom**, et la **pointure** (ou diamètre montre) sont enregistrés dans le panier, affichés visuellement dans la modal Panier, sauvegardés dans la commande en base et envoyés avec le lien photo exact dans WhatsApp.
 
 ---
 

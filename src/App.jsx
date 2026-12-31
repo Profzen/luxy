@@ -315,9 +315,10 @@ function Storefront({ activePath, onNavigate }) {
     return deals.length ? deals : products.slice(0, 6);
   }, [products]);
 
-  const addToCart = (product, variant = '') => {
+  const addToCart = (product, variant = '', colorObj = null) => {
     const chosenVariant =
       variant || (product.category === 'chaussures' ? 'Pointure 42' : product.specs?.diameter || 'Standard');
+    const chosenImg = colorObj?.image_url || product.image_url;
     setCart((prev) => {
       const key = `${product.id}-${chosenVariant}`;
       const exists = prev.find((i) => i.key === key);
@@ -332,8 +333,10 @@ function Storefront({ activePath, onNavigate }) {
           duo_pack_id: product.duo_pack_id || null,
           name: product.name,
           price: Number(product.price),
-          image_url: product.image_url,
+          image_url: chosenImg,
           variant: chosenVariant,
+          color_name: colorObj?.name || '',
+          color_hex: colorObj?.hex || '',
           qty: 1,
         },
       ];
@@ -726,15 +729,18 @@ function Storefront({ activePath, onNavigate }) {
     return colorName ? `${base} · ${colorName}` : base;
   };
 
+  const getProductImageForColor = (p, colorObj) => colorObj?.image_url || p?.image_url;
+
   const renderProductCard = (p) => {
     const liked = wishlist.includes(p.id);
     const compared = compareIds.includes(p.id);
-    const isCutout = (p.image_url || '').endsWith('.png');
     const isShoe = p.category === 'chaussures';
     const sizes = isShoe ? getShoeSizes(p) : [];
     const activeSz = isShoe ? getChosenSize(p) : '';
     const colors = getProductColors(p);
     const activeColor = getChosenColor(p);
+    const activeImage = getProductImageForColor(p, activeColor);
+    const isCutout = (activeImage || '').endsWith('.png');
     return (
       <div key={p.id} className="product-card">
         <div className={`product-media ${isCutout ? 'is-cutout' : ''}`}>
@@ -749,13 +755,15 @@ function Storefront({ activePath, onNavigate }) {
             <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
           </button>
 
-          <img src={p.image_url} alt={p.name} />
+          <img src={activeImage} alt={`${p.name} - ${activeColor?.name || ''}`} />
 
           <div className="stylish-cart-concern">
             <button
               type="button"
               className="stylish-circle-btn"
-              onClick={() => addToCart(p, formatVariantLabel(p, activeSz, activeColor?.name))}
+              onClick={() =>
+                addToCart(p, formatVariantLabel(p, activeSz, activeColor?.name), activeColor)
+              }
               title="Ajouter au panier"
               aria-label="Ajouter au panier"
             >
@@ -1806,8 +1814,13 @@ function Storefront({ activePath, onNavigate }) {
         </div>
       </footer>
 
-      {/* BLOOM QUICK VIEW MODAL (Responsive 2-col desktop -> 1-col mobile) */}
-      {quickView && (
+      {/* QUICK VIEW MODAL (Dynamic Per-Color Photo + Size & Color Selection) */}
+      {quickView && (() => {
+        const qvColors = getProductColors(quickView);
+        const qvActiveColor =
+          qvColors.find((c) => c.name === selectedColor) || qvColors[0];
+        const qvImage = getProductImageForColor(quickView, qvActiveColor);
+        return (
         <>
           <div className="backdrop" onClick={() => setQuickView(null)} />
           <div className="modal-box">
@@ -1818,13 +1831,13 @@ function Storefront({ activePath, onNavigate }) {
             </div>
             <div className="quickview-grid">
               <img
-                src={quickView.image_url}
+                src={qvImage}
                 alt={quickView.name}
                 style={{
                   width: '100%',
                   maxHeight: 320,
                   aspectRatio: '1/1',
-                  objectFit: (quickView.image_url || '').endsWith('.png') ? 'contain' : 'cover',
+                  objectFit: (qvImage || '').endsWith('.png') ? 'contain' : 'cover',
                   borderRadius: 12,
                   background: '#828bb2',
                 }}
@@ -1871,17 +1884,20 @@ function Storefront({ activePath, onNavigate }) {
 
                 <div style={{ marginBottom: 18 }}>
                   <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
-                    Couleur : <span style={{ color: 'var(--karma-orange)' }}>{selectedColor || getProductColors(quickView)[0]?.name}</span>
+                    Couleur : <span style={{ color: 'var(--karma-orange)' }}>{qvActiveColor?.name}</span>
                   </div>
                   <div className="card-colors-row" style={{ marginTop: 0 }}>
-                    {getProductColors(quickView).map((c) => (
+                    {qvColors.map((c) => (
                       <button
                         key={c.hex}
                         type="button"
                         title={c.name}
-                        className={`color-swatch-btn ${(selectedColor || getProductColors(quickView)[0]?.name) === c.name ? 'is-selected' : ''}`}
+                        className={`color-swatch-btn ${qvActiveColor?.hex === c.hex ? 'is-selected' : ''}`}
                         style={{ backgroundColor: c.hex, width: 28, height: 28 }}
-                        onClick={() => setSelectedColor(c.name)}
+                        onClick={() => {
+                          setSelectedColor(c.name);
+                          setCardColors((prev) => ({ ...prev, [quickView.id]: c }));
+                        }}
                       />
                     ))}
                   </div>
@@ -1894,11 +1910,8 @@ function Storefront({ activePath, onNavigate }) {
                   onClick={() => {
                     addToCart(
                       quickView,
-                      formatVariantLabel(
-                        quickView,
-                        selectedSize,
-                        selectedColor || getProductColors(quickView)[0]?.name
-                      )
+                      formatVariantLabel(quickView, selectedSize, qvActiveColor?.name),
+                      qvActiveColor
                     );
                     setQuickView(null);
                   }}
@@ -1909,7 +1922,8 @@ function Storefront({ activePath, onNavigate }) {
             </div>
           </div>
         </>
-      )}
+        );
+      })()}
 
       {/* CENTERED CART MODAL (Matching Reference Screenshot 1) */}
       <AnimatePresence>
@@ -1951,8 +1965,21 @@ function Storefront({ activePath, onNavigate }) {
                         <div style={{ fontWeight: 600, color: 'var(--karma-ink)', fontSize: 15 }}>
                           {item.name}
                         </div>
-                        <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>
-                          {item.variant}
+                        <div style={{ fontSize: 12, color: '#666', marginTop: 3, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {item.color_hex && (
+                            <span
+                              style={{
+                                width: 12,
+                                height: 12,
+                                borderRadius: 3,
+                                background: item.color_hex,
+                                border: '1px solid rgba(0,0,0,0.22)',
+                                display: 'inline-block',
+                              }}
+                              title={item.color_name}
+                            />
+                          )}
+                          <span>{item.variant}</span>
                         </div>
                         <div className="cart-qty-box">
                           <button
