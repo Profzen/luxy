@@ -329,6 +329,7 @@ function Storefront({ activePath, onNavigate }) {
         {
           key,
           id: product.id,
+          duo_pack_id: product.duo_pack_id || null,
           name: product.name,
           price: Number(product.price),
           image_url: product.image_url,
@@ -654,6 +655,7 @@ function Storefront({ activePath, onNavigate }) {
           : Math.round(regular * (1 - (dp.discount_percent || 15) / 100));
         return {
           id: `db-duo-${dp.id}`,
+          dbId: dp.id,
           title: dp.title,
           badge: dp.badge || `Offre Duo -${dp.discount_percent || 15}%`,
           watch: dp.watch,
@@ -697,6 +699,7 @@ function Storefront({ activePath, onNavigate }) {
     addToCart(
       {
         id: pack.watch.id,
+        duo_pack_id: pack.dbId || null,
         name: pack.title,
         price: pack.packPrice,
         image_url: pack.watch.image_url,

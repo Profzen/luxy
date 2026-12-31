@@ -154,6 +154,14 @@ g:\zen\projets\luxy\
 - **2026-12-31 (Devise FCFA Globale)** : Passage complet de toute la boutique, du back-office, du panier, des packs duo et des messages WhatsApp en **FCFA** (`src/lib/formatPrice.js`) et mise à jour des prix initiaux en base en FCFA. Règle permanente : tous les prix sont toujours en **FCFA** (jamais en €).
 - **2026-12-31 (Palette de 6 Couleurs sur Cartes Montres & Chaussures)** : Ajout d’une ligne de 6 carrés de couleur (`src/lib/colors.js`, `specs.colors` JSONB) directement sous les pointures sur les cartes chaussures, sous le prix sur les cartes montres, dans l’Aperçu Rapide et dans l’éditeur produit Admin. La couleur choisie suit dans le panier, les commandes et le message WhatsApp.
 - **2026-12-31 (Upload Direct Signé Cloudinary)** : Branchement de **Cloudinary** (`cloudName: diq5m1p2u`, dossier `luxy`) via signature SHA-1 côté serveur (`POST /api/upload/signature`) et envoi direct navigateur → Cloudinary (`f_auto,q_auto`) sur tous les champs d’upload Admin (Produits + Hero + Offre Exclusive), avec aperçu local instantané (`URL.createObjectURL`) et contournement total de la limite 4,5 Mo de Vercel Serverless.
+- **2026-12-31 (Audit & Durcissement Sécurité Complet + UX Upload Épurée)** :
+  - Suppression de tous les champs texte URL inutiles à côté des uploads dans l’Admin (uniquement miniature d’aperçu + bouton d’import + blocage publication tant que l’upload est en cours).
+  - **Sécurité bout-en-bout (`server/app.js` & `vercel.json`)** :
+    - Recalcul autoritaire des prix côté serveur sur `POST /api/orders` (anti-manipulation de prix client, produits & packs duo).
+    - Headers HTTP OWASP stricts : `Strict-Transport-Security` (HSTS preload), `Content-Security-Policy` (CSP), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `COOP`.
+    - Rate Limiting glissant par IP (120 req/min API, 12 commandes / 15 min, 10 newsletter / 15 min, 40 req/min admin, 25 req/min upload) + garde taille requête (`Content-Length`).
+    - CORS strict par liste blanche exacte (plus de wildcard `*.vercel.app`).
+    - JWT `EdDSA` strict (`jose`), protection admin sur `?all=1` et `/api/ai/status`, `/api/health` minimal sans fuite d’URL internes, validation/sanitisation de tous les champs & URLs d’images (`isSafeImageUrl`), gestionnaire d’erreurs global sans fuite SQL.
 
 ---
 

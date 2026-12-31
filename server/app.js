@@ -11,7 +11,6 @@ import { createRealtime, rawSql } from '@neon/realtime/server';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
-// Load local env files in dev (Vercel injects process.env automatically in production)
 if (!process.env.VERCEL) {
   dotenv.config({ path: path.join(rootDir, '.env.local') });
   dotenv.config({ path: path.join(rootDir, '.env') });
@@ -24,7 +23,7 @@ function cleanPgUrl(url) {
   return u.toString();
 }
 
-// 1. Lakebase Postgres (Pooled connection for application traffic)
+// 1. Lakebase Postgres (Pooled connection, parameterized queries everywhere against SQLi)
 const pool = new pg.Pool({
   connectionString: cleanPgUrl(process.env.DATABASE_URL),
   max: process.env.VERCEL ? 5 : 10,
@@ -32,16 +31,18 @@ const pool = new pg.Pool({
   connectionTimeoutMillis: 15000,
 });
 
-// 2. Neon Auth JWKS verifier
+// 2. Strict JWT Verification (EdDSA only, prevents algorithm confusion / alg:none attacks)
 const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
 const JWKS = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
 
 async function verifyNeonAuth(c) {
   const authHeader = c.req.header('authorization') || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token || !JWKS) return null;
+  if (!token || token.length > 4096 || !JWKS) return null;
   try {
-    const { payload } = await jwtVerify(token, JWKS);
+    const { payload } = await jwtVerify(token, JWKS, {
+      algorithms: ['EdDSA'],
+    });
     return payload;
   } catch {
     return null;
@@ -64,7 +65,7 @@ async function requireAdmin(c) {
   if (rows.length === 0) {
     return {
       error: c.json(
-        { error: 'Accès refusé : ce compte est un compte client et non administrateur.' },
+        { error: 'Accès refusé : cet espace est réservé à l’administrateur.' },
         403
       ),
     };
@@ -72,7 +73,7 @@ async function requireAdmin(c) {
   return { user: auth.user };
 }
 
-// 3. Neon Realtime server-side query sealer
+// 3. Realtime query sealer
 const realtime = process.env.NEON_REALTIME_SECRET
   ? createRealtime({
       secret: process.env.NEON_REALTIME_SECRET,
@@ -80,85 +81,173 @@ const realtime = process.env.NEON_REALTIME_SECRET
     })
   : null;
 
+// 4. Sliding-Window Rate Limiter (Anti-DDoS / Anti-Spam / Brute-Force Protection)
+const rateBuckets = new Map();
+function createRateLimiter({ windowMs, max, keyPrefix }) {
+  return async (c, next) => {
+    const fwd = c.req.header('x-forwarded-for') || c.req.header('x-real-ip') || 'local';
+    const ip = fwd.split(',')[0].trim();
+    const key = `${keyPrefix}:${ip}`;
+    const now = Date.now();
+    const bucket = rateBuckets.get(key) || { count: 0, resetAt: now + windowMs };
+
+    if (now > bucket.resetAt) {
+      bucket.count = 0;
+      bucket.resetAt = now + windowMs;
+    }
+    bucket.count += 1;
+    rateBuckets.set(key, bucket);
+
+    // Opportunistic cleanup to keep memory bounded
+    if (rateBuckets.size > 5000) {
+      for (const [k, v] of rateBuckets.entries()) {
+        if (now > v.resetAt) rateBuckets.delete(k);
+      }
+    }
+
+    const remaining = Math.max(0, max - bucket.count);
+    c.header('X-RateLimit-Limit', String(max));
+    c.header('X-RateLimit-Remaining', String(remaining));
+
+    if (bucket.count > max) {
+      const retryAfter = Math.ceil((bucket.resetAt - now) / 1000);
+      c.header('Retry-After', String(retryAfter));
+      return c.json(
+        { error: 'Trop de requêtes. Veuillez patienter quelques instants avant de réessayer.' },
+        429
+      );
+    }
+    await next();
+  };
+}
+
+// 5. Validation & Sanitization helpers
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function sanitizeText(val, maxLen = 300) {
+  return String(val ?? '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function isSafeImageUrl(url) {
+  const s = String(url || '').trim();
+  if (!s || s.length > 1024) return false;
+  if (s.startsWith('blob:') || s.startsWith('javascript:') || s.startsWith('data:')) return false;
+  return (
+    s.startsWith('/images/') ||
+    s.startsWith('/api/media/') ||
+    s.startsWith('https://res.cloudinary.com/')
+  );
+}
+
+function parsePositiveId(raw) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+// Allowed CORS Origins (exact allowlist — never reflect arbitrary domains)
+const ALLOWED_ORIGINS = new Set(
+  [
+    'https://luxy-navy.vercel.app',
+    process.env.APP_ORIGIN,
+    !process.env.VERCEL ? 'http://localhost:5173' : null,
+  ].filter(Boolean)
+);
+
 export const app = new Hono();
 
+// Global Security Headers on every API response
+app.use('*', async (c, next) => {
+  await next();
+  c.header('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('X-Frame-Options', 'DENY');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  c.header('X-Permitted-Cross-Domain-Policies', 'none');
+});
+
+// Strict CORS
 app.use(
   '/api/*',
   cors({
     origin: (origin) => {
-      if (!origin) return '*';
-      if (
-        origin.startsWith('http://localhost:') ||
-        origin.endsWith('.vercel.app') ||
-        (process.env.APP_ORIGIN && origin === process.env.APP_ORIGIN)
-      ) {
-        return origin;
-      }
-      return process.env.APP_ORIGIN || origin;
+      if (!origin) return 'https://luxy-navy.vercel.app';
+      return ALLOWED_ORIGINS.has(origin) ? origin : '';
     },
     allowHeaders: ['Content-Type', 'Authorization'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    maxAge: 600,
   })
 );
 
-// Serve persistent uploaded images from Lakebase Postgres (works on both local & Vercel)
+// Request Body Size Guard (prevents memory exhaustion DoS)
+app.use('/api/*', async (c, next) => {
+  const cl = Number(c.req.header('content-length') || 0);
+  const maxBytes = c.req.path === '/api/upload' ? 5 * 1024 * 1024 : 256 * 1024;
+  if (cl > maxBytes) {
+    return c.json({ error: 'Requête trop volumineuse.' }, 413);
+  }
+  await next();
+});
+
+// Tiered Rate Limiters
+app.use('/api/*', createRateLimiter({ windowMs: 60_000, max: 120, keyPrefix: 'api' }));
+app.use('/api/orders', createRateLimiter({ windowMs: 15 * 60_000, max: 12, keyPrefix: 'orders' }));
+app.use('/api/newsletter', createRateLimiter({ windowMs: 15 * 60_000, max: 10, keyPrefix: 'nl' }));
+app.use('/api/admin/*', createRateLimiter({ windowMs: 60_000, max: 40, keyPrefix: 'admin' }));
+app.use('/api/upload*', createRateLimiter({ windowMs: 60_000, max: 25, keyPrefix: 'upload' }));
+
+// Global error handler (never expose SQL or internal stack traces)
+app.onError((err, c) => {
+  console.error('[LUXY API ERROR]', err?.message || err);
+  return c.json({ error: 'Une erreur interne est survenue. Veuillez réessayer.' }, 500);
+});
+
+// Serve persistent uploaded images from database (fallback)
 app.get('/api/media/:id', async (c) => {
-  const id = Number(c.req.param('id'));
-  if (!Number.isInteger(id)) return c.notFound();
-  const { rows } = await pool.query(
-    `SELECT mime_type, data FROM media_assets WHERE id = $1`,
-    [id]
-  );
+  const id = parsePositiveId(c.req.param('id'));
+  if (!id) return c.notFound();
+  const { rows } = await pool.query(`SELECT mime_type, data FROM media_assets WHERE id = $1`, [id]);
   if (!rows[0]) return c.notFound();
   return new Response(rows[0].data, {
     headers: {
       'Content-Type': rows[0].mime_type,
       'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
     },
   });
 });
 
-// Health & Neon Services Diagnostics
+// Minimal Health Endpoint (no internal URLs or counts leaked publicly)
 app.get('/api/health', async (c) => {
   try {
-    const { rows } = await pool.query(
-      `SELECT current_database() AS db, now() AS server_time, (SELECT COUNT(*)::int FROM products) AS products_count, (SELECT COUNT(*)::int FROM orders) AS orders_count`
-    );
-    return c.json({
-      ok: true,
-      runtime: process.env.VERCEL ? 'vercel' : 'local',
-      postgres: { connected: true, ...rows[0] },
-      auth: {
-        configured: Boolean(process.env.NEON_AUTH_BASE_URL && process.env.NEON_AUTH_JWKS_URL),
-        baseUrl: process.env.NEON_AUTH_BASE_URL || null,
-      },
-      realtime: {
-        configured: Boolean(realtime && process.env.NEON_REALTIME_URL),
-        url: process.env.NEON_REALTIME_URL || null,
-      },
-      aiGateway: {
-        configured: Boolean(process.env.NEON_AI_GATEWAY_BASE_URL && process.env.NEON_AI_GATEWAY_TOKEN),
-        baseUrl: process.env.NEON_AI_GATEWAY_BASE_URL || null,
-      },
-    });
-  } catch (err) {
-    return c.json({ ok: false, error: err.message }, 500);
+    await pool.query('SELECT 1');
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false }, 503);
   }
 });
 
-// Verify current Neon Auth JWT + admin status
+// Verify current JWT + admin status
 app.get('/api/auth/me', async (c) => {
   const user = await verifyNeonAuth(c);
   if (!user) return c.json({ authenticated: false, user: null, isAdmin: false }, 401);
   const email = String(user.email || '').toLowerCase();
   const { rows } = await pool.query(`SELECT email FROM admin_users WHERE lower(email) = $1`, [email]);
-  return c.json({ authenticated: true, user, isAdmin: rows.length > 0 });
+  return c.json({
+    authenticated: true,
+    user: { email: user.email, name: user.name || '' },
+    isAdmin: rows.length > 0,
+  });
 });
 
 // One-time Admin bootstrap check & claim (only works when 0 admins exist)
 app.get('/api/admin/bootstrap-status', async (c) => {
   const { rows } = await pool.query(`SELECT COUNT(*)::int AS count FROM admin_users`);
-  return c.json({ hasAdmin: rows[0].count > 0, adminCount: rows[0].count });
+  return c.json({ hasAdmin: rows[0].count > 0 });
 });
 
 app.post('/api/admin/claim-first-admin', async (c) => {
@@ -169,20 +258,15 @@ app.post('/api/admin/claim-first-admin', async (c) => {
   const { rows } = await pool.query(`SELECT COUNT(*)::int AS count FROM admin_users`);
   if (rows[0].count > 0) {
     const existing = await pool.query(`SELECT email FROM admin_users WHERE lower(email) = $1`, [email]);
-    if (existing.rows.length > 0) {
-      return c.json({ isAdmin: true, email });
-    }
-    return c.json(
-      { error: 'Un administrateur existe déjà. Les nouvelles inscriptions admin sont verrouillées.' },
-      403
-    );
+    if (existing.rows.length > 0) return c.json({ isAdmin: true, email });
+    return c.json({ error: 'Accès administrateur verrouillé.' }, 403);
   }
 
   await pool.query(`INSERT INTO admin_users (email) VALUES ($1) ON CONFLICT DO NOTHING`, [email]);
   return c.json({ isAdmin: true, email, claimed: true }, 201);
 });
 
-// ---------------- CUSTOMER ACCOUNT PERSISTENCE (OPTIONAL NEON AUTH) ----------------
+// ---------------- CUSTOMER ACCOUNT PERSISTENCE ----------------
 app.get('/api/me/state', async (c) => {
   const auth = await requireAuth(c);
   if (auth.error) return auth.error;
@@ -199,8 +283,8 @@ app.put('/api/me/state', async (c) => {
   if (auth.error) return auth.error;
   const email = String(auth.user.email).toLowerCase();
   const body = await c.req.json();
-  const cart = Array.isArray(body.cart) ? body.cart : [];
-  const wishlist = Array.isArray(body.wishlist) ? body.wishlist : [];
+  const cart = Array.isArray(body.cart) ? body.cart.slice(0, 50) : [];
+  const wishlist = Array.isArray(body.wishlist) ? body.wishlist.slice(0, 100) : [];
 
   await pool.query(
     `INSERT INTO user_state (user_email, cart, wishlist, updated_at)
@@ -218,7 +302,7 @@ app.get('/api/me/orders', async (c) => {
   const email = String(auth.user.email).toLowerCase();
 
   const { rows } = await pool.query(
-    `SELECT o.*,
+    `SELECT o.id, o.order_number, o.status, o.total_amount, o.created_at,
             COALESCE(
               json_agg(
                 json_build_object(
@@ -243,38 +327,41 @@ app.get('/api/me/orders', async (c) => {
   return c.json(rows);
 });
 
-// ---------------- NEON REALTIME SEALED QUERIES ----------------
+// ---------------- REALTIME SEALED QUERIES ----------------
 app.post('/api/realtime/products', async (c) => {
-  if (!realtime) {
-    return c.json({ error: 'Neon Realtime non configuré' }, 503);
-  }
+  if (!realtime) return c.json({ error: 'Service temps réel indisponible.' }, 503);
   const query = rawSql(
     `SELECT id, slug, name, category, tag, price, old_price, description, image_url, specs, stock, featured, is_deal, published, created_at FROM products WHERE published = true ORDER BY id DESC`
   );
-  const sealed = await realtime.seal({ query });
-  return c.json(sealed);
+  return c.json(await realtime.seal({ query }));
 });
 
 app.post('/api/realtime/orders', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
-  if (!realtime) return c.json({ error: 'Neon Realtime non configuré' }, 503);
+  if (!realtime) return c.json({ error: 'Service temps réel indisponible.' }, 503);
   const query = rawSql(
     `SELECT id, order_number, customer_name, customer_email, customer_phone, shipping_address, city, status, total_amount, created_at FROM orders ORDER BY id DESC LIMIT 100`
   );
-  const sealed = await realtime.seal({ query });
-  return c.json(sealed);
+  return c.json(await realtime.seal({ query }));
 });
 
 // ---------------- PRODUCTS CRUD ----------------
 app.get('/api/products', async (c) => {
-  const includeDrafts = c.req.query('all') === '1';
+  const wantsAll = c.req.query('all') === '1';
+  let includeDrafts = false;
+  if (wantsAll) {
+    const auth = await requireAdmin(c);
+    if (auth.error) return auth.error;
+    includeDrafts = true;
+  }
+
   const category = c.req.query('category');
   const params = [];
   const clauses = [];
 
   if (!includeDrafts) clauses.push('published = true');
-  if (category && (category === 'montres' || category === 'chaussures')) {
+  if (category === 'montres' || category === 'chaussures') {
     params.push(category);
     clauses.push(`category = $${params.length}`);
   }
@@ -293,12 +380,13 @@ app.post('/api/products', async (c) => {
   if (auth.error) return auth.error;
 
   const body = await c.req.json();
-  const name = String(body.name || '').trim();
+  const name = sanitizeText(body.name, 140);
   const category = body.category === 'chaussures' ? 'chaussures' : 'montres';
   const price = Number(body.price);
-  if (!name || Number.isNaN(price) || price <= 0) {
+  if (!name || !Number.isFinite(price) || price <= 0 || price > 100_000_000) {
     return c.json({ error: 'Nom et prix valide requis.' }, 400);
   }
+  const imageUrl = isSafeImageUrl(body.image_url) ? body.image_url.trim() : '/images/watch-ivory.jpg';
 
   const slugBase = name
     .toLowerCase()
@@ -306,7 +394,7 @@ app.post('/api/products', async (c) => {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
-  const slug = `${slugBase}-${crypto.randomBytes(2).toString('hex')}`;
+  const slug = `${slugBase || 'article'}-${crypto.randomBytes(2).toString('hex')}`;
 
   const { rows } = await pool.query(
     `INSERT INTO products (slug, name, category, tag, price, old_price, description, image_url, specs, stock, featured, is_deal, published)
@@ -316,13 +404,13 @@ app.post('/api/products', async (c) => {
       slug,
       name,
       category,
-      String(body.tag || 'Nouveau'),
+      sanitizeText(body.tag, 40),
       price,
-      body.old_price ? Number(body.old_price) : null,
-      String(body.description || ''),
-      String(body.image_url || '/images/watch-ivory.jpg'),
+      body.old_price && Number(body.old_price) > 0 ? Number(body.old_price) : null,
+      sanitizeText(body.description, 1500),
+      imageUrl,
       JSON.stringify(body.specs || {}),
-      Number.isFinite(Number(body.stock)) ? Number(body.stock) : 10,
+      Math.max(0, Math.min(10000, Number.isFinite(Number(body.stock)) ? Math.floor(Number(body.stock)) : 10)),
       Boolean(body.featured),
       Boolean(body.is_deal),
       body.published !== false,
@@ -336,8 +424,12 @@ app.put('/api/products/:id', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
 
-  const id = Number(c.req.param('id'));
+  const id = parsePositiveId(c.req.param('id'));
+  if (!id) return c.json({ error: 'Identifiant invalide.' }, 400);
   const body = await c.req.json();
+
+  const safeImg =
+    body.image_url !== undefined ? (isSafeImageUrl(body.image_url) ? body.image_url.trim() : null) : null;
 
   const { rows } = await pool.query(
     `UPDATE products
@@ -356,15 +448,17 @@ app.put('/api/products/:id', async (c) => {
      WHERE id = $13
      RETURNING *, pg_current_xact_id()::text AS txid`,
     [
-      body.name ?? null,
-      body.category ?? null,
-      body.tag ?? null,
-      body.price !== undefined ? Number(body.price) : null,
-      body.old_price !== undefined && body.old_price !== '' ? Number(body.old_price) : null,
-      body.description ?? null,
-      body.image_url ?? null,
+      body.name !== undefined ? sanitizeText(body.name, 140) : null,
+      body.category === 'montres' || body.category === 'chaussures' ? body.category : null,
+      body.tag !== undefined ? sanitizeText(body.tag, 40) : null,
+      body.price !== undefined && Number(body.price) > 0 ? Number(body.price) : null,
+      body.old_price !== undefined && body.old_price !== '' && Number(body.old_price) > 0
+        ? Number(body.old_price)
+        : null,
+      body.description !== undefined ? sanitizeText(body.description, 1500) : null,
+      safeImg,
       body.specs ? JSON.stringify(body.specs) : null,
-      body.stock !== undefined ? Number(body.stock) : null,
+      body.stock !== undefined ? Math.max(0, Math.min(10000, Math.floor(Number(body.stock)))) : null,
       body.featured !== undefined ? Boolean(body.featured) : null,
       body.is_deal !== undefined ? Boolean(body.is_deal) : null,
       body.published !== undefined ? Boolean(body.published) : null,
@@ -372,7 +466,7 @@ app.put('/api/products/:id', async (c) => {
     ]
   );
 
-  if (!rows[0]) return c.json({ error: 'Produit introuvable' }, 404);
+  if (!rows[0]) return c.json({ error: 'Produit introuvable.' }, 404);
   return c.json(rows[0]);
 });
 
@@ -380,12 +474,13 @@ app.delete('/api/products/:id', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
 
-  const id = Number(c.req.param('id'));
+  const id = parsePositiveId(c.req.param('id'));
+  if (!id) return c.json({ error: 'Identifiant invalide.' }, 400);
   const { rows } = await pool.query(
     `DELETE FROM products WHERE id = $1 RETURNING id, pg_current_xact_id()::text AS txid`,
     [id]
   );
-  if (!rows[0]) return c.json({ error: 'Produit introuvable' }, 404);
+  if (!rows[0]) return c.json({ error: 'Produit introuvable.' }, 404);
   return c.json({ deleted: true, ...rows[0] });
 });
 
@@ -452,7 +547,7 @@ app.post('/api/upload', async (c) => {
   return c.json({ url: `/api/media/${rows[0].id}` }, 201);
 });
 
-// ---------------- ORDERS ----------------
+// ---------------- ORDERS (SERVER-SIDE AUTHORITATIVE PRICE VERIFICATION) ----------------
 app.get('/api/orders', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
@@ -483,60 +578,118 @@ app.get('/api/orders', async (c) => {
 
 app.post('/api/orders', async (c) => {
   const body = await c.req.json();
-  const items = Array.isArray(body.items) ? body.items : [];
-  if (!body.customer_name || !body.shipping_address || !body.city || items.length === 0) {
+  const rawItems = Array.isArray(body.items) ? body.items.slice(0, 30) : [];
+  const customerName = sanitizeText(body.customer_name, 120);
+  const shippingAddress = sanitizeText(body.shipping_address, 250);
+  const city = sanitizeText(body.city, 100);
+  const customerPhone = sanitizeText(body.customer_phone, 40);
+  const customerNote = sanitizeText(body.customer_note, 500);
+
+  if (!customerName || !shippingAddress || !city || rawItems.length === 0) {
     return c.json({ error: 'Nom, adresse, ville et panier requis.' }, 400);
   }
 
   const authUser = await verifyNeonAuth(c);
   const userEmail = authUser?.email ? String(authUser.email).toLowerCase() : '';
-  const customerEmail = String(body.customer_email || userEmail || 'whatsapp@client.local').trim();
-
-  const totalAmount = items.reduce(
-    (sum, item) => sum + Number(item.price || item.unit_price || 0) * Number(item.qty || item.quantity || 1),
-    0
-  );
-  const orderNumber = `LUX-${Date.now().toString().slice(-6)}-${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+  const rawEmail = sanitizeText(body.customer_email, 160);
+  const customerEmail =
+    rawEmail && EMAIL_RE.test(rawEmail) ? rawEmail.toLowerCase() : userEmail || 'whatsapp@client.local';
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+
+    // Recompute authoritative unit prices from Postgres (prevents client-side price tampering!)
+    const verifiedItems = [];
+    let totalAmount = 0;
+
+    for (const item of rawItems) {
+      const qty = Math.max(1, Math.min(20, Math.floor(Number(item.qty || item.quantity || 1))));
+      const productId = parsePositiveId(item.id);
+      const duoPackId = parsePositiveId(item.duo_pack_id);
+      const variant = sanitizeText(item.variant, 100);
+
+      if (duoPackId) {
+        const { rows: dpRows } = await client.query(
+          `SELECT dp.*, w.price AS watch_price, s.price AS shoe_price
+           FROM duo_packs dp
+           JOIN products w ON w.id = dp.watch_id
+           JOIN products s ON s.id = dp.shoe_id
+           WHERE dp.id = $1 AND dp.published = true`,
+          [duoPackId]
+        );
+        if (!dpRows[0]) {
+          await client.query('ROLLBACK');
+          return c.json({ error: 'Un pack duo du panier n’est plus disponible.' }, 400);
+        }
+        const dp = dpRows[0];
+        const regular = Number(dp.watch_price) + Number(dp.shoe_price);
+        const unitPrice = dp.custom_price
+          ? Number(dp.custom_price)
+          : Math.round(regular * (1 - (dp.discount_percent || 15) / 100));
+        totalAmount += unitPrice * qty;
+        verifiedItems.push({
+          product_id: dp.watch_id,
+          product_name: dp.title,
+          variant,
+          unit_price: unitPrice,
+          quantity: qty,
+        });
+      } else if (productId) {
+        const { rows: pRows } = await client.query(
+          `SELECT id, name, price, stock FROM products WHERE id = $1 AND published = true`,
+          [productId]
+        );
+        if (!pRows[0]) {
+          await client.query('ROLLBACK');
+          return c.json({ error: 'Un article du panier n’est plus disponible.' }, 400);
+        }
+        const prod = pRows[0];
+        const unitPrice = Number(prod.price);
+        totalAmount += unitPrice * qty;
+        verifiedItems.push({
+          product_id: prod.id,
+          product_name: prod.name,
+          variant,
+          unit_price: unitPrice,
+          quantity: qty,
+        });
+      } else {
+        await client.query('ROLLBACK');
+        return c.json({ error: 'Article invalide dans le panier.' }, 400);
+      }
+    }
+
+    const orderNumber = `LUX-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
     const { rows } = await client.query(
       `INSERT INTO orders (order_number, customer_name, customer_email, customer_phone, shipping_address, city, customer_note, user_email, total_amount)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-       RETURNING *, pg_current_xact_id()::text AS txid`,
+       RETURNING id, order_number, status, total_amount, created_at, pg_current_xact_id()::text AS txid`,
       [
         orderNumber,
-        String(body.customer_name).trim(),
+        customerName,
         customerEmail,
-        String(body.customer_phone || '').trim(),
-        String(body.shipping_address).trim(),
-        String(body.city).trim(),
-        String(body.customer_note || '').trim(),
+        customerPhone,
+        shippingAddress,
+        city,
+        customerNote,
         userEmail,
         totalAmount,
       ]
     );
     const order = rows[0];
 
-    for (const item of items) {
-      const qty = Math.max(1, Number(item.qty || item.quantity || 1));
+    for (const vi of verifiedItems) {
       await client.query(
         `INSERT INTO order_items (order_id, product_id, product_name, variant, unit_price, quantity)
          VALUES ($1,$2,$3,$4,$5,$6)`,
-        [
-          order.id,
-          item.id ? Number(item.id) : null,
-          String(item.name || item.product_name),
-          String(item.variant || ''),
-          Number(item.price || item.unit_price || 0),
-          qty,
-        ]
+        [order.id, vi.product_id, vi.product_name, vi.variant, vi.unit_price, vi.quantity]
       );
-      if (item.id) {
+      if (vi.product_id) {
         await client.query(
           `UPDATE products SET stock = GREATEST(0, stock - $1) WHERE id = $2`,
-          [qty, Number(item.id)]
+          [vi.quantity, vi.product_id]
         );
       }
     }
@@ -545,7 +698,8 @@ app.post('/api/orders', async (c) => {
     return c.json(order, 201);
   } catch (err) {
     await client.query('ROLLBACK');
-    return c.json({ error: err.message }, 500);
+    console.error('[ORDER ERROR]', err?.message || err);
+    return c.json({ error: 'Impossible d’enregistrer la commande.' }, 500);
   } finally {
     client.release();
   }
@@ -555,7 +709,8 @@ app.patch('/api/orders/:id', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
 
-  const id = Number(c.req.param('id'));
+  const id = parsePositiveId(c.req.param('id'));
+  if (!id) return c.json({ error: 'Identifiant invalide.' }, 400);
   const { status } = await c.req.json();
   const allowed = ['en_attente', 'confirmee', 'expediee', 'livree', 'annulee'];
   if (!allowed.includes(status)) {
@@ -571,7 +726,13 @@ app.patch('/api/orders/:id', async (c) => {
 
 // ---------------- DUO PACKS CRUD ----------------
 app.get('/api/duo-packs', async (c) => {
-  const includeAll = c.req.query('all') === '1';
+  const wantsAll = c.req.query('all') === '1';
+  let includeAll = false;
+  if (wantsAll) {
+    const auth = await requireAdmin(c);
+    if (auth.error) return auth.error;
+    includeAll = true;
+  }
   const where = includeAll ? '' : 'WHERE dp.published = true';
   const { rows } = await pool.query(`
     SELECT dp.*,
@@ -590,7 +751,10 @@ app.post('/api/duo-packs', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
   const body = await c.req.json();
-  if (!body.title || !body.watch_id || !body.shoe_id) {
+  const watchId = parsePositiveId(body.watch_id);
+  const shoeId = parsePositiveId(body.shoe_id);
+  const title = sanitizeText(body.title, 160);
+  if (!title || !watchId || !shoeId) {
     return c.json({ error: 'Titre, montre et chaussure requis.' }, 400);
   }
   const { rows } = await pool.query(
@@ -598,15 +762,15 @@ app.post('/api/duo-packs', async (c) => {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
      RETURNING *`,
     [
-      String(body.title).trim(),
-      String(body.badge || 'Offre Duo -15%').trim(),
-      Number(body.watch_id),
-      Number(body.shoe_id),
-      Number.isFinite(Number(body.discount_percent)) ? Number(body.discount_percent) : 15,
-      body.custom_price !== undefined && body.custom_price !== '' && body.custom_price !== null
+      title,
+      sanitizeText(body.badge || 'Offre Duo -15%', 50),
+      watchId,
+      shoeId,
+      Math.max(0, Math.min(80, Number.isFinite(Number(body.discount_percent)) ? Math.floor(Number(body.discount_percent)) : 15)),
+      body.custom_price !== undefined && body.custom_price !== '' && Number(body.custom_price) > 0
         ? Number(body.custom_price)
         : null,
-      String(body.description || '').trim(),
+      sanitizeText(body.description, 600),
       body.published !== false,
     ]
   );
@@ -616,7 +780,8 @@ app.post('/api/duo-packs', async (c) => {
 app.put('/api/duo-packs/:id', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
-  const id = Number(c.req.param('id'));
+  const id = parsePositiveId(c.req.param('id'));
+  if (!id) return c.json({ error: 'Identifiant invalide.' }, 400);
   const body = await c.req.json();
   const { rows } = await pool.query(
     `UPDATE duo_packs
@@ -631,15 +796,15 @@ app.put('/api/duo-packs/:id', async (c) => {
      WHERE id = $9
      RETURNING *`,
     [
-      body.title ?? null,
-      body.badge ?? null,
-      body.watch_id ? Number(body.watch_id) : null,
-      body.shoe_id ? Number(body.shoe_id) : null,
-      body.discount_percent !== undefined ? Number(body.discount_percent) : null,
-      body.custom_price !== undefined && body.custom_price !== '' && body.custom_price !== null
+      body.title !== undefined ? sanitizeText(body.title, 160) : null,
+      body.badge !== undefined ? sanitizeText(body.badge, 50) : null,
+      parsePositiveId(body.watch_id),
+      parsePositiveId(body.shoe_id),
+      body.discount_percent !== undefined ? Math.max(0, Math.min(80, Math.floor(Number(body.discount_percent)))) : null,
+      body.custom_price !== undefined && body.custom_price !== '' && Number(body.custom_price) > 0
         ? Number(body.custom_price)
         : null,
-      body.description ?? null,
+      body.description !== undefined ? sanitizeText(body.description, 600) : null,
       body.published !== undefined ? Boolean(body.published) : null,
       id,
     ]
@@ -651,7 +816,8 @@ app.put('/api/duo-packs/:id', async (c) => {
 app.delete('/api/duo-packs/:id', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
-  const id = Number(c.req.param('id'));
+  const id = parsePositiveId(c.req.param('id'));
+  if (!id) return c.json({ error: 'Identifiant invalide.' }, 400);
   const { rows } = await pool.query(`DELETE FROM duo_packs WHERE id = $1 RETURNING id`, [id]);
   if (!rows[0]) return c.json({ error: 'Pack Duo introuvable.' }, 404);
   return c.json({ deleted: true, id });
@@ -662,13 +828,29 @@ app.put('/api/settings', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
   const body = await c.req.json();
+  const safeSettings = {
+    heroTag: sanitizeText(body.heroTag, 80),
+    heroTitle: sanitizeText(body.heroTitle, 140),
+    heroDesc: sanitizeText(body.heroDesc, 500),
+    heroBgImage: isSafeImageUrl(body.heroBgImage) ? body.heroBgImage.trim() : '/images/karma-banner-bg.jpg',
+    heroShoeImage: isSafeImageUrl(body.heroShoeImage) ? body.heroShoeImage.trim() : '/images/karma-shoe-hero.png',
+    heroWatchImage: isSafeImageUrl(body.heroWatchImage) ? body.heroWatchImage.trim() : '/images/watch-cutout.png',
+    dealTitle: sanitizeText(body.dealTitle, 140),
+    dealSubtitle: sanitizeText(body.dealSubtitle, 300),
+    dealBgImage: isSafeImageUrl(body.dealBgImage) ? body.dealBgImage.trim() : '/images/shoe-espresso.jpg',
+    dealEndsAt: sanitizeText(body.dealEndsAt, 60),
+    duoBannerTitle: sanitizeText(body.duoBannerTitle, 80),
+    duoBannerText: sanitizeText(body.duoBannerText, 240),
+    whatsappNumber: String(body.whatsappNumber || '22892026792').replace(/[^0-9]/g, '').slice(0, 20),
+  };
+
   const { rows } = await pool.query(
     `INSERT INTO site_settings (key, value, updated_at)
      VALUES ('site', $1::jsonb, now())
      ON CONFLICT (key)
      DO UPDATE SET value = EXCLUDED.value, updated_at = now()
      RETURNING key, value, updated_at`,
-    [JSON.stringify(body)]
+    [JSON.stringify(safeSettings)]
   );
   return c.json(rows[0]);
 });
@@ -691,12 +873,13 @@ app.get('/api/storefront-meta', async (c) => {
 
 app.post('/api/newsletter', async (c) => {
   const { email } = await c.req.json();
-  if (!email || !String(email).includes('@')) {
+  const clean = sanitizeText(email, 160).toLowerCase();
+  if (!EMAIL_RE.test(clean)) {
     return c.json({ error: 'Adresse e-mail invalide.' }, 400);
   }
   await pool.query(
     `INSERT INTO newsletter_subscribers (email) VALUES ($1) ON CONFLICT (email) DO NOTHING`,
-    [String(email).trim().toLowerCase()]
+    [clean]
   );
   return c.json({ subscribed: true }, 201);
 });
@@ -724,8 +907,11 @@ app.get('/api/admin/overview', async (c) => {
   });
 });
 
-// ---------------- NEON AI GATEWAY ----------------
+// ---------------- AI COPY ASSISTANT (ADMIN ONLY) ----------------
 app.get('/api/ai/status', async (c) => {
+  const auth = await requireAdmin(c);
+  if (auth.error) return auth.error;
+
   const baseUrl = process.env.NEON_AI_GATEWAY_BASE_URL;
   const token = process.env.NEON_AI_GATEWAY_TOKEN;
   if (!baseUrl || !token) {
@@ -741,15 +927,10 @@ app.get('/api/ai/status', async (c) => {
     return c.json({
       configured: true,
       reachable: res.ok,
-      httpStatus: res.status,
-      totalModels: models.length,
       enabledModels: enabled.length,
-      sampleModel: enabled[0]?.id || null,
-      unavailableReason: enabled.length === 0 ? models[0]?.unavailable_reason || 'credits_required' : null,
-      recoveryUrl: enabled.length === 0 ? models[0]?.recovery_url || null : null,
     });
-  } catch (err) {
-    return c.json({ configured: true, reachable: false, error: err.message }, 502);
+  } catch {
+    return c.json({ configured: true, reachable: false }, 502);
   }
 });
 
@@ -757,7 +938,9 @@ app.post('/api/ai/generate-copy', async (c) => {
   const auth = await requireAdmin(c);
   if (auth.error) return auth.error;
 
-  const { name, category } = await c.req.json();
+  const body = await c.req.json();
+  const name = sanitizeText(body.name, 120);
+  const category = body.category === 'chaussures' ? 'chaussures' : 'montres';
   const baseUrl = process.env.NEON_AI_GATEWAY_BASE_URL;
   const token = process.env.NEON_AI_GATEWAY_TOKEN;
 
@@ -806,9 +989,9 @@ app.post('/api/ai/generate-copy', async (c) => {
     });
     const chatJson = await chatRes.json();
     const text = chatJson.choices?.[0]?.message?.content?.trim();
-    return c.json({ source: 'neon-ai-gateway', model: enabled.id, description: text || '' });
-  } catch (err) {
-    return c.json({ error: err.message }, 502);
+    return c.json({ source: 'assistant', description: text || '' });
+  } catch {
+    return c.json({ error: 'Assistant indisponible pour le moment.' }, 502);
   }
 });
 

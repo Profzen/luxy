@@ -578,6 +578,10 @@ export default function AdminPanel({ onBackToStore }) {
 
   const handleSaveProduct = async (e) => {
     e.preventDefault();
+    if (uploading || String(form.image_url || '').startsWith('blob:')) {
+      setUploadError('Veuillez patienter la fin de l’import de l’image avant de publier.');
+      return;
+    }
     setSaving(true);
     try {
       const specs =
@@ -1655,15 +1659,12 @@ export default function AdminPanel({ onBackToStore }) {
                           alt={field.label}
                           style={{ width: '100%', height: 90, objectFit: 'contain', background: '#f5f6fa', borderRadius: 6, marginBottom: 8 }}
                         />
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <input
-                            className="admin-input"
-                            style={{ fontSize: 12, padding: '6px 8px' }}
-                            value={siteForm[field.key]}
-                            onChange={(e) => setSiteForm((s) => ({ ...s, [field.key]: e.target.value }))}
-                          />
-                          <label className="page-btn" style={{ cursor: 'pointer', flexShrink: 0 }}>
-                            <Upload size={13} />
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <span style={{ fontSize: 11, color: 'var(--cui-muted)' }}>
+                            {uploading ? 'Envoi en cours…' : 'Aperçu actif'}
+                          </span>
+                          <label className="page-btn" style={{ cursor: 'pointer', flexShrink: 0, gap: 6 }}>
+                            <Upload size={13} /> Changer
                             <input
                               type="file"
                               accept="image/*"
@@ -1712,11 +1713,15 @@ export default function AdminPanel({ onBackToStore }) {
                       <input className="admin-input" value={siteForm.dealSubtitle} onChange={(e) => setSiteForm((s) => ({ ...s, dealSubtitle: e.target.value }))} />
                     </div>
                     <div>
-                      <label style={{ fontSize: 12, fontWeight: 600 }}>Image de fond Offre Exclusive</label>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <input className="admin-input" value={siteForm.dealBgImage} onChange={(e) => setSiteForm((s) => ({ ...s, dealBgImage: e.target.value }))} />
-                        <label className="page-btn" style={{ cursor: 'pointer', flexShrink: 0 }}>
-                          <Upload size={13} />
+                      <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Image de fond Offre Exclusive</label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <img
+                          src={siteForm.dealBgImage}
+                          alt="Fond offre exclusive"
+                          style={{ width: 64, height: 42, borderRadius: 6, objectFit: 'cover', border: '1px solid var(--cui-border)' }}
+                        />
+                        <label className="page-btn" style={{ cursor: 'pointer', gap: 6 }}>
+                          <Upload size={13} /> {uploading ? 'Envoi…' : 'Changer l’image'}
                           <input
                             type="file"
                             accept="image/*"
@@ -2081,23 +2086,20 @@ export default function AdminPanel({ onBackToStore }) {
               </div>
 
               <div>
-                <div style={{ display: 'grid', gridTemplateColumns: '76px 1fr', gap: 12, alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                   <img
                     src={form.image_url}
                     alt="Aperçu"
-                    style={{ width: 76, height: 76, borderRadius: 8, objectFit: 'cover', border: '1px solid #eee', background: '#f5f6fa' }}
+                    style={{ width: 84, height: 84, borderRadius: 10, objectFit: 'cover', border: '1px solid var(--cui-border)', background: '#f5f6fa', flexShrink: 0 }}
                   />
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      className="admin-input"
-                      value={form.image_url}
-                      onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
-                      placeholder="URL de l'image ou cliquez sur Importer"
-                    />
-                    <label className="outline-btn" style={{ height: 40, padding: '0 14px', cursor: 'pointer', flexShrink: 0 }}>
-                      <Upload size={14} /> {uploading ? 'Envoi…' : 'Importer'}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <label className="outline-btn" style={{ height: 40, padding: '0 18px', cursor: 'pointer', width: 'fit-content' }}>
+                      <Upload size={14} /> {uploading ? 'Envoi en cours…' : 'Importer une image'}
                       <input type="file" accept="image/*" hidden onChange={handleImageFile} />
                     </label>
+                    <span style={{ fontSize: 12, color: 'var(--cui-muted)' }}>
+                      {uploading ? 'Téléchargement sécurisé…' : 'Aperçu prêt · PNG, JPG ou WEBP'}
+                    </span>
                   </div>
                 </div>
                 {uploadError && (
@@ -2213,10 +2215,10 @@ export default function AdminPanel({ onBackToStore }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
-                  style={{ height: 42, padding: '0 22px', borderRadius: 6, background: '#5856d6', color: '#fff', fontWeight: 600 }}
+                  disabled={saving || uploading}
+                  style={{ height: 42, padding: '0 22px', borderRadius: 6, background: '#5856d6', color: '#fff', fontWeight: 600, opacity: saving || uploading ? 0.6 : 1 }}
                 >
-                  {saving ? 'Enregistrement…' : form.id ? 'Enregistrer' : 'Publier'}
+                  {saving ? 'Enregistrement…' : uploading ? 'Envoi image…' : form.id ? 'Enregistrer' : 'Publier'}
                 </button>
               </div>
             </form>
