@@ -207,6 +207,7 @@ function Storefront({ activePath, onNavigate }) {
   const [accMode, setAccMode] = useState('signin');
   const [accEmail, setAccEmail] = useState('');
   const [accPassword, setAccPassword] = useState('');
+  const [accConfirmPassword, setAccConfirmPassword] = useState('');
   const [accName, setAccName] = useState('');
   const [accError, setAccError] = useState('');
   const [stateHydrated, setStateHydrated] = useState(false);
@@ -469,6 +470,10 @@ function Storefront({ activePath, onNavigate }) {
     if (!authClient) return;
     try {
       if (accMode === 'signup') {
+        if (accPassword !== accConfirmPassword) {
+          setAccError('Les deux mots de passe ne correspondent pas.');
+          return;
+        }
         const res = await authClient.signUp.email({
           email: accEmail,
           password: accPassword,
@@ -2259,6 +2264,17 @@ function Storefront({ activePath, onNavigate }) {
                     onChange={(e) => setAccPassword(e.target.value)}
                     required
                   />
+                  {accMode === 'signup' && (
+                    <input
+                      type="password"
+                      className="admin-input"
+                      placeholder="Confirmer le mot de passe"
+                      minLength={8}
+                      value={accConfirmPassword}
+                      onChange={(e) => setAccConfirmPassword(e.target.value)}
+                      required
+                    />
+                  )}
                   {accError && <p style={{ fontSize: 12, color: '#e55353' }}>{accError}</p>}
                   <button type="submit" className="primary-btn" style={{ height: 42 }}>
                     {accMode === 'signin' ? 'Se connecter' : 'Créer mon compte client'}
@@ -2268,6 +2284,7 @@ function Storefront({ activePath, onNavigate }) {
                     style={{ fontSize: 12, color: 'var(--karma-orange)', marginTop: 4 }}
                     onClick={() => {
                       setAccMode(accMode === 'signin' ? 'signup' : 'signin');
+                      setAccConfirmPassword('');
                       setAccError('');
                     }}
                   >

@@ -70,6 +70,7 @@ export default function AdminPanel({ onBackToStore }) {
   const [authMode, setAuthMode] = useState('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [authError, setAuthError] = useState('');
 
@@ -299,6 +300,10 @@ export default function AdminPanel({ onBackToStore }) {
     }
     try {
       if (authMode === 'signup') {
+        if (password !== confirmPassword) {
+          setAuthError('Les deux mots de passe ne correspondent pas.');
+          return;
+        }
         const res = await authClient.signUp.email({
           email,
           password,
@@ -669,6 +674,22 @@ export default function AdminPanel({ onBackToStore }) {
                     required
                   />
                 </div>
+                {!hasAdmin && authMode === 'signup' && (
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 4 }}>
+                      Confirmer le mot de passe
+                    </label>
+                    <input
+                      type="password"
+                      className="admin-input"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Répétez le mot de passe"
+                      minLength={8}
+                      required
+                    />
+                  </div>
+                )}
 
                 {authError && (
                   <div style={{ padding: '10px 12px', borderRadius: 6, background: '#fee2e2', color: '#991b1b', fontSize: 12 }}>

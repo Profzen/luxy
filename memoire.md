@@ -133,6 +133,7 @@ g:\zen\projets\luxy\
   - Ajout du sélecteur de pointures compact sur **toutes** les cartes chaussures (catalogue, pages collections, Offre Exclusive, Comparateur, Aperçu Rapide, Packs Duo) pour choisir la taille avant ajout au panier.
   - Nouvelle table Postgres **`duo_packs`** + API CRUD `/api/duo-packs` + onglet Admin **« Packs Duo »** (créer, modifier, publier/brouillon, supprimer des packs Montre + Chaussure avec remise `%` ou prix fixe).
   - API `PUT /api/settings` + onglet Admin **« Site & Promos »** pour administrer de bout en bout le Hero (textes, image de fond, chaussure, montre avec upload direct), l’Offre Exclusive & compte à rebours, la bannière Pack Duo et le numéro WhatsApp — synchronisé en direct avec la boutique publique.
+- **2026-12-31 (Confirmation Mot de Passe)** : Ajout du champ obligatoire « Confirmer le mot de passe » avec vérification de correspondance lors de la création de compte client (et création admin initiale).
 
 ---
 
