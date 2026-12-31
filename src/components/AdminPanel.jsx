@@ -29,6 +29,8 @@ import {
   X,
 } from 'lucide-react';
 import { authClient, getAuthHeaders } from '../lib/neonClient';
+import { formatFCFA } from '../lib/formatPrice';
+import { DEFAULT_SHOE_COLORS, DEFAULT_WATCH_COLORS, PRESET_COLORS } from '../lib/colors';
 
 const ALL_SIZES = ['38', '39', '40', '41', '42', '43', '44', '45', '46'];
 
@@ -60,6 +62,7 @@ const EMPTY_FORM = {
   sizes: ['40', '41', '42', '43', '44'],
   material: 'Daim & cuir italien',
   sole: 'Caoutchouc organique',
+  colors: DEFAULT_WATCH_COLORS,
 };
 
 export default function AdminPanel({ onBackToStore }) {
@@ -340,6 +343,7 @@ export default function AdminPanel({ onBackToStore }) {
       ...EMPTY_FORM,
       category: defaultCat,
       image_url: defaultCat === 'chaussures' ? '/images/shoe-sand.jpg' : '/images/watch-ivory.jpg',
+      colors: defaultCat === 'chaussures' ? DEFAULT_SHOE_COLORS : DEFAULT_WATCH_COLORS,
     });
     setModalOpen(true);
   };
@@ -367,6 +371,12 @@ export default function AdminPanel({ onBackToStore }) {
       sizes: Array.isArray(specs.sizes) ? specs.sizes : ['40', '41', '42', '43', '44'],
       material: specs.material || 'Daim italien',
       sole: specs.sole || 'Caoutchouc organique',
+      colors:
+        Array.isArray(specs.colors) && specs.colors.length > 0
+          ? specs.colors
+          : p.category === 'chaussures'
+          ? DEFAULT_SHOE_COLORS
+          : DEFAULT_WATCH_COLORS,
     });
     setModalOpen(true);
   };
@@ -521,11 +531,13 @@ export default function AdminPanel({ onBackToStore }) {
               movement: form.movement,
               waterResistance: form.waterResistance,
               strap: form.strap,
+              colors: form.colors.slice(0, 6),
             }
           : {
               sizes: form.sizes,
               material: form.material,
               sole: form.sole,
+              colors: form.colors.slice(0, 6),
             };
 
       const payload = {
@@ -589,6 +601,21 @@ export default function AdminPanel({ onBackToStore }) {
       ...f,
       sizes: f.sizes.includes(sz) ? f.sizes.filter((s) => s !== sz) : [...f.sizes, sz].sort(),
     }));
+  };
+
+  const toggleColor = (colorObj) => {
+    setForm((f) => {
+      const exists = f.colors.some((c) => c.hex === colorObj.hex);
+      if (exists) {
+        if (f.colors.length <= 1) return f;
+        return { ...f, colors: f.colors.filter((c) => c.hex !== colorObj.hex) };
+      }
+      if (f.colors.length >= 6) {
+        notify('Maximum 6 couleurs par article.');
+        return f;
+      }
+      return { ...f, colors: [...f.colors, colorObj] };
+    });
   };
 
   if (authLoading) {
@@ -1110,7 +1137,7 @@ export default function AdminPanel({ onBackToStore }) {
               <div className="cui-kpi-top">
                 <div>
                   <div className="cui-kpi-val">
-                    {Number(stats.total_revenue || 0).toLocaleString('fr-FR')} €
+                    {formatFCFA(stats.total_revenue || 0)}
                     <span className="cui-kpi-delta">(+40.9% ↑)</span>
                   </div>
                   <div className="cui-kpi-label">Chiffre d’Affaires</div>
@@ -1350,10 +1377,10 @@ export default function AdminPanel({ onBackToStore }) {
                           </span>
                         </td>
                         <td>
-                          <strong>{Number(p.price).toFixed(2)} €</strong>
+                          <strong>{formatFCFA(p.price)}</strong>
                           {p.old_price && (
                             <span style={{ marginLeft: 6, color: '#aaa', textDecoration: 'line-through', fontSize: 12 }}>
-                              {Number(p.old_price).toFixed(2)} €
+                              {formatFCFA(p.old_price)}
                             </span>
                           )}
                         </td>
@@ -1482,9 +1509,9 @@ export default function AdminPanel({ onBackToStore }) {
                               <div style={{ fontSize: 12 }}>👟 {dp.shoe?.name}</div>
                             </td>
                             <td>
-                              <strong>{finalPrice} €</strong>
+                              <strong>{formatFCFA(finalPrice)}</strong>
                               <span style={{ marginLeft: 6, fontSize: 12, color: '#aaa', textDecoration: 'line-through' }}>
-                                {regular} €
+                                {formatFCFA(regular)}
                               </span>
                             </td>
                             <td>
@@ -1715,7 +1742,7 @@ export default function AdminPanel({ onBackToStore }) {
                             ))}
                           </td>
                           <td>
-                            <strong>{Number(o.total_amount).toLocaleString('fr-FR')} €</strong>
+                            <strong>{formatFCFA(o.total_amount)}</strong>
                           </td>
                           <td>
                             <select
@@ -1835,7 +1862,7 @@ export default function AdminPanel({ onBackToStore }) {
                       .filter((p) => p.category === 'montres')
                       .map((w) => (
                         <option key={w.id} value={w.id}>
-                          {w.name} ({Number(w.price)} €)
+                          {w.name} ({formatFCFA(w.price)})
                         </option>
                       ))}
                   </select>
@@ -1853,7 +1880,7 @@ export default function AdminPanel({ onBackToStore }) {
                       .filter((p) => p.category === 'chaussures')
                       .map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.name} ({Number(s.price)} €)
+                          {s.name} ({formatFCFA(s.price)})
                         </option>
                       ))}
                   </select>
@@ -1870,7 +1897,7 @@ export default function AdminPanel({ onBackToStore }) {
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 600 }}>Ou prix fixe (€, optionnel)</label>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Ou prix fixe (FCFA, optionnel)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1962,10 +1989,10 @@ export default function AdminPanel({ onBackToStore }) {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 600 }}>Prix (€) *</label>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Prix (FCFA) *</label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="1"
                     required
                     className="admin-input"
                     value={form.price}
@@ -1973,10 +2000,10 @@ export default function AdminPanel({ onBackToStore }) {
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 600 }}>Ancien prix (€)</label>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Ancien prix (FCFA)</label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="1"
                     className="admin-input"
                     value={form.old_price}
                     onChange={(e) => setForm((f) => ({ ...f, old_price: e.target.value }))}
@@ -2061,6 +2088,47 @@ export default function AdminPanel({ onBackToStore }) {
                   </div>
                 </div>
               )}
+
+              {/* Color Palette Picker (up to 6 square swatches for both Watches & Shoes) */}
+              <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--cui-border)', background: 'var(--cui-bg)' }}>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
+                  Palette de couleurs ({form.colors.length}/6 max)
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  {PRESET_COLORS.map((c) => {
+                    const active = form.colors.some((x) => x.hex === c.hex);
+                    return (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => toggleColor(c)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '4px 8px',
+                          borderRadius: 6,
+                          border: active ? '1.5px solid #5856d6' : '1px solid var(--cui-border)',
+                          background: 'var(--cui-surface)',
+                          fontSize: 11,
+                          fontWeight: active ? 600 : 400,
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 16,
+                            height: 16,
+                            borderRadius: 4,
+                            background: c.hex,
+                            border: '1px solid rgba(0,0,0,0.2)',
+                          }}
+                        />
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               <div style={{ display: 'flex', gap: 18, fontSize: 13 }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

@@ -905,6 +905,35 @@ img {
   color: #ffffff;
 }
 
+/* Compact 6-color square swatch row matching size pills */
+.card-colors-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.color-swatch-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(28, 26, 23, 0.18);
+  padding: 0;
+  position: relative;
+  flex-shrink: 0;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.color-swatch-btn:hover {
+  transform: translateY(-2px);
+}
+
+.color-swatch-btn.is-selected {
+  border-color: var(--karma-orange);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--karma-orange);
+}
+
 /* Pagination Bar (Public & Admin) */
 .pagination-bar {
   margin-top: 42px;

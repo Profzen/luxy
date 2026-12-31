@@ -31,6 +31,8 @@ import {
 import OrganicSculpture3D from './components/OrganicSculpture3D';
 import AdminPanel from './components/AdminPanel';
 import { authClient, getAuthHeaders, realtimeClient } from './lib/neonClient';
+import { formatFCFA } from './lib/formatPrice';
+import { getProductColors } from './lib/colors';
 
 const WHATSAPP_NUMBER = '22892026792';
 const ADMIN_PATH = import.meta.env.VITE_ADMIN_PATH || '/luxy-atelier-console';
@@ -55,10 +57,10 @@ function buildWhatsAppUrl({ whatsappNumber, orderNumber, customerName, phone, ad
     '',
     ...items.map((it, idx) => {
       const imgLink = it.image_url?.startsWith('http') ? it.image_url : `${origin}${it.image_url}`;
-      return `${idx + 1}. *${it.name}* (${it.variant || 'Standard'}) × ${it.qty} — ${(it.price * it.qty).toFixed(2)} €\n   Photo : ${imgLink}`;
+      return `${idx + 1}. *${it.name}* (${it.variant || 'Standard'}) × ${it.qty} — ${formatFCFA(it.price * it.qty)}\n   Photo : ${imgLink}`;
     }),
     '',
-    `*Total : ${total.toFixed(2)} €*`,
+    `*Total : ${formatFCFA(total)}*`,
     `Client : ${customerName}${phone ? ` (${phone})` : ''}`,
     `Livraison : ${address}, ${city}`,
   ];
@@ -76,7 +78,7 @@ const HERO_SLIDES = [
     shoeImg: '/images/karma-shoe-hero.png',
     watchImg: '/images/watch-cutout.png',
     watchLabel: 'Luxy Smart Pulse',
-    watchPrice: '320 €',
+    watchPrice: '38 000 FCFA',
   },
   {
     tag: 'Édition Atelier Organique',
@@ -85,7 +87,7 @@ const HERO_SLIDES = [
     shoeImg: '/images/shoe-sand.jpg',
     watchImg: '/images/watch-ivory.jpg',
     watchLabel: 'Luxy Solis 39',
-    watchPrice: '390 €',
+    watchPrice: '45 000 FCFA',
   },
 ];
 
@@ -169,6 +171,8 @@ function Storefront({ activePath, onNavigate }) {
   const [duoPage, setDuoPage] = useState(1);
   const [duoSizes, setDuoSizes] = useState({});
   const [cardSizes, setCardSizes] = useState({});
+  const [cardColors, setCardColors] = useState({});
+  const [selectedColor, setSelectedColor] = useState('');
   const [dbDuoPacks, setDbDuoPacks] = useState([]);
   const PAGE_SIZE = 4;
   const [focus3DMode, setFocus3DMode] = useState('watch');
@@ -707,6 +711,17 @@ function Storefront({ activePath, onNavigate }) {
       : ['39', '40', '41', '42', '43', '44'];
 
   const getChosenSize = (p) => cardSizes[p.id] || getShoeSizes(p)[2] || getShoeSizes(p)[0] || '42';
+  const getChosenColor = (p) => cardColors[p.id] || getProductColors(p)[0];
+
+  const formatVariantLabel = (p, customSize, customColorName) => {
+    const colorName = customColorName || getChosenColor(p)?.name || '';
+    if (p.category === 'chaussures') {
+      const sz = customSize || getChosenSize(p);
+      return colorName ? `Pointure ${sz} · ${colorName}` : `Pointure ${sz}`;
+    }
+    const base = p.specs?.diameter || 'Standard';
+    return colorName ? `${base} · ${colorName}` : base;
+  };
 
   const renderProductCard = (p) => {
     const liked = wishlist.includes(p.id);
@@ -715,6 +730,8 @@ function Storefront({ activePath, onNavigate }) {
     const isShoe = p.category === 'chaussures';
     const sizes = isShoe ? getShoeSizes(p) : [];
     const activeSz = isShoe ? getChosenSize(p) : '';
+    const colors = getProductColors(p);
+    const activeColor = getChosenColor(p);
     return (
       <div key={p.id} className="product-card">
         <div className={`product-media ${isCutout ? 'is-cutout' : ''}`}>
@@ -735,7 +752,7 @@ function Storefront({ activePath, onNavigate }) {
             <button
               type="button"
               className="stylish-circle-btn"
-              onClick={() => addToCart(p, isShoe ? `Pointure ${activeSz}` : '')}
+              onClick={() => addToCart(p, formatVariantLabel(p, activeSz, activeColor?.name))}
               title="Ajouter au panier"
               aria-label="Ajouter au panier"
             >
@@ -747,6 +764,7 @@ function Storefront({ activePath, onNavigate }) {
               onClick={() => {
                 setQuickView(p);
                 setSelectedSize(activeSz || '42');
+                setSelectedColor(activeColor?.name || colors[0]?.name || '');
               }}
               title="Aperçu rapide"
               aria-label="Aperçu rapide"
@@ -776,6 +794,7 @@ function Storefront({ activePath, onNavigate }) {
                 onClick={() => {
                   setQuickView(p);
                   setSelectedSize(activeSz || '42');
+                  setSelectedColor(activeColor?.name || colors[0]?.name || '');
                 }}
               >
                 {p.name}
@@ -783,9 +802,9 @@ function Storefront({ activePath, onNavigate }) {
             </h6>
           </div>
           <div className="product-price-row">
-            <span className="product-price-now">{Number(p.price).toFixed(2)} €</span>
+            <span className="product-price-now">{formatFCFA(p.price)}</span>
             {p.old_price && (
-              <span className="product-price-old">{Number(p.old_price).toFixed(2)} €</span>
+              <span className="product-price-old">{formatFCFA(p.old_price)}</span>
             )}
           </div>
           {isShoe && (
@@ -802,6 +821,20 @@ function Storefront({ activePath, onNavigate }) {
               ))}
             </div>
           )}
+          {/* 6-color square palette row on BOTH Shoes (below sizes) and Watches */}
+          <div className="card-colors-row" aria-label="Choisir la couleur">
+            {colors.map((c) => (
+              <button
+                key={c.hex}
+                type="button"
+                title={c.name}
+                aria-label={`Couleur ${c.name}`}
+                className={`color-swatch-btn ${activeColor?.hex === c.hex ? 'is-selected' : ''}`}
+                style={{ backgroundColor: c.hex }}
+                onClick={() => setCardColors((prev) => ({ ...prev, [p.id]: c }))}
+              />
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -1002,7 +1035,7 @@ function Storefront({ activePath, onNavigate }) {
                           </div>
                         </div>
                         <strong style={{ color: 'var(--karma-orange)', fontSize: 14 }}>
-                          {Number(item.price).toFixed(0)} €
+                          {formatFCFA(item.price)}
                         </strong>
                       </button>
                     ))}
@@ -1078,8 +1111,8 @@ function Storefront({ activePath, onNavigate }) {
                       <div className="duo-pack-body">
                         <h4 style={{ fontSize: 18, fontWeight: 600 }}>{pack.title}</h4>
                         <div style={{ fontSize: 13, color: 'var(--karma-body)' }}>
-                          <div>• <strong>Montre :</strong> {pack.watch.name} ({Number(pack.watch.price)} €)</div>
-                          <div>• <strong>Soulier :</strong> {pack.shoe.name} ({Number(pack.shoe.price)} €)</div>
+                          <div>• <strong>Montre :</strong> {pack.watch.name} ({formatFCFA(pack.watch.price)})</div>
+                          <div>• <strong>Soulier :</strong> {pack.shoe.name} ({formatFCFA(pack.shoe.price)})</div>
                         </div>
 
                         <div>
@@ -1101,10 +1134,10 @@ function Storefront({ activePath, onNavigate }) {
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 10 }}>
                           <div>
                             <span style={{ fontSize: 22, fontWeight: 700, color: 'var(--karma-ink)' }}>
-                              {pack.packPrice} €
+                              {formatFCFA(pack.packPrice)}
                             </span>
                             <span style={{ marginLeft: 8, fontSize: 14, color: '#bbb', textDecoration: 'line-through' }}>
-                              {pack.regularPrice} €
+                              {formatFCFA(pack.regularPrice)}
                             </span>
                           </div>
                           <button type="button" className="primary-btn" style={{ height: 42, padding: '0 20px' }} onClick={() => addDuoToCart(pack)}>
@@ -1600,11 +1633,11 @@ function Storefront({ activePath, onNavigate }) {
               />
               <div className="product-price-row" style={{ justifyContent: 'center' }}>
                 <span className="product-price-now" style={{ fontSize: 22 }}>
-                  {Number(featuredDeal.price).toFixed(0)} €
+                  {formatFCFA(featuredDeal.price)}
                 </span>
                 {featuredDeal.old_price && (
                   <span className="product-price-old" style={{ fontSize: 16 }}>
-                    {Number(featuredDeal.old_price).toFixed(0)} €
+                    {formatFCFA(featuredDeal.old_price)}
                   </span>
                 )}
               </div>
@@ -1670,10 +1703,10 @@ function Storefront({ activePath, onNavigate }) {
                   <div>
                     <h6>{p.name}</h6>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-                      <strong style={{ color: 'var(--karma-ink)' }}>{Number(p.price).toFixed(0)} €</strong>
+                      <strong style={{ color: 'var(--karma-ink)' }}>{formatFCFA(p.price)}</strong>
                       {p.old_price && (
                         <span style={{ fontSize: 12, color: '#bbb', textDecoration: 'line-through' }}>
-                          {Number(p.old_price).toFixed(0)} €
+                          {formatFCFA(p.old_price)}
                         </span>
                       )}
                     </div>
@@ -1800,10 +1833,10 @@ function Storefront({ activePath, onNavigate }) {
                 <h3 style={{ fontSize: 26, marginBottom: 10 }}>{quickView.name}</h3>
                 <div className="product-price-row">
                   <span className="product-price-now" style={{ fontSize: 22 }}>
-                    {Number(quickView.price).toFixed(0)} €
+                    {formatFCFA(quickView.price)}
                   </span>
                   {quickView.old_price && (
-                    <span className="product-price-old">{Number(quickView.old_price).toFixed(0)} €</span>
+                    <span className="product-price-old">{formatFCFA(quickView.old_price)}</span>
                   )}
                 </div>
                 <p style={{ marginBottom: 18 }}>{quickView.description}</p>
@@ -1833,6 +1866,24 @@ function Storefront({ activePath, onNavigate }) {
                   </div>
                 )}
 
+                <div style={{ marginBottom: 18 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
+                    Couleur : <span style={{ color: 'var(--karma-orange)' }}>{selectedColor || getProductColors(quickView)[0]?.name}</span>
+                  </div>
+                  <div className="card-colors-row" style={{ marginTop: 0 }}>
+                    {getProductColors(quickView).map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        title={c.name}
+                        className={`color-swatch-btn ${(selectedColor || getProductColors(quickView)[0]?.name) === c.name ? 'is-selected' : ''}`}
+                        style={{ backgroundColor: c.hex, width: 28, height: 28 }}
+                        onClick={() => setSelectedColor(c.name)}
+                      />
+                    ))}
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   className="primary-btn"
@@ -1840,9 +1891,11 @@ function Storefront({ activePath, onNavigate }) {
                   onClick={() => {
                     addToCart(
                       quickView,
-                      quickView.category === 'chaussures'
-                        ? `Pointure ${selectedSize}`
-                        : quickView.specs?.diameter || 'Standard'
+                      formatVariantLabel(
+                        quickView,
+                        selectedSize,
+                        selectedColor || getProductColors(quickView)[0]?.name
+                      )
                     );
                     setQuickView(null);
                   }}
@@ -1926,7 +1979,7 @@ function Storefront({ activePath, onNavigate }) {
                           <X size={16} />
                         </button>
                         <strong style={{ fontSize: 15, color: 'var(--karma-ink)' }}>
-                          {(item.price * item.qty).toFixed(0)} €
+                          {formatFCFA(item.price * item.qty)}
                         </strong>
                       </div>
                     </div>
@@ -1936,7 +1989,7 @@ function Storefront({ activePath, onNavigate }) {
 
               <div className="cart-modal-subtotal">
                 <span>Sous-total :</span>
-                <strong>{cartTotal.toFixed(2)} €</strong>
+                <strong>{formatFCFA(cartTotal)}</strong>
               </div>
 
               <div className="cart-modal-foot">
@@ -1989,7 +2042,7 @@ function Storefront({ activePath, onNavigate }) {
                     />
                     <h6 style={{ fontSize: 14, marginBottom: 4 }}>{cp.name}</h6>
                     <div style={{ fontWeight: 600, color: 'var(--karma-orange)', marginBottom: 8 }}>
-                      {Number(cp.price).toFixed(2)} €
+                      {formatFCFA(cp.price)}
                     </div>
                     <p style={{ fontSize: 12, marginBottom: 10 }}>{cp.description}</p>
                     {cp.category === 'chaussures' && (
@@ -2084,7 +2137,7 @@ function Storefront({ activePath, onNavigate }) {
                       <div style={{ flex: 1 }}>
                         <strong style={{ color: '#222' }}>{item.name}</strong> ({item.variant}) × {item.qty}
                       </div>
-                      <strong>{(item.price * item.qty).toFixed(0)} €</strong>
+                      <strong>{formatFCFA(item.price * item.qty)}</strong>
                     </div>
                   ))}
                 </div>
@@ -2137,7 +2190,7 @@ function Storefront({ activePath, onNavigate }) {
                 />
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontWeight: 600 }}>
                   <span>Total à confirmer sur WhatsApp</span>
-                  <span>{cartTotal.toFixed(2)} €</span>
+                  <span>{formatFCFA(cartTotal)}</span>
                 </div>
                 <button
                   type="submit"
@@ -2203,7 +2256,7 @@ function Storefront({ activePath, onNavigate }) {
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                           <strong>{o.order_number}</strong>
                           <span style={{ color: 'var(--karma-orange)', fontWeight: 600 }}>
-                            {Number(o.total_amount).toFixed(2)} € · {o.status}
+                            {formatFCFA(o.total_amount)} · {o.status}
                           </span>
                         </div>
                         <div style={{ fontSize: 11, color: '#888' }}>
@@ -2227,7 +2280,7 @@ function Storefront({ activePath, onNavigate }) {
                       {guestOrders.map((o) => (
                         <div key={o.order_number} style={{ padding: 10, borderRadius: 8, border: '1px solid #eee', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}>
                           <span><strong>{o.order_number}</strong> · {new Date(o.created_at).toLocaleDateString('fr-FR')}</span>
-                          <strong>{Number(o.total_amount).toFixed(2)} €</strong>
+                          <strong>{formatFCFA(o.total_amount)}</strong>
                         </div>
                       ))}
                     </div>

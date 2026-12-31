@@ -134,6 +134,8 @@ g:\zen\projets\luxy\
   - Nouvelle table Postgres **`duo_packs`** + API CRUD `/api/duo-packs` + onglet Admin **« Packs Duo »** (créer, modifier, publier/brouillon, supprimer des packs Montre + Chaussure avec remise `%` ou prix fixe).
   - API `PUT /api/settings` + onglet Admin **« Site & Promos »** pour administrer de bout en bout le Hero (textes, image de fond, chaussure, montre avec upload direct), l’Offre Exclusive & compte à rebours, la bannière Pack Duo et le numéro WhatsApp — synchronisé en direct avec la boutique publique.
 - **2026-12-31 (Confirmation Mot de Passe)** : Ajout du champ obligatoire « Confirmer le mot de passe » avec vérification de correspondance lors de la création de compte client (et création admin initiale).
+- **2026-12-31 (Devise FCFA Globale)** : Passage complet de toute la boutique, du back-office, du panier, des packs duo et des messages WhatsApp en **FCFA** (`src/lib/formatPrice.js`) et mise à jour des prix initiaux en base en FCFA. Règle permanente : tous les prix sont toujours en **FCFA** (jamais en €).
+- **2026-12-31 (Palette de 6 Couleurs sur Cartes Montres & Chaussures)** : Ajout d’une ligne de 6 carrés de couleur (`src/lib/colors.js`, `specs.colors` JSONB) directement sous les pointures sur les cartes chaussures, sous le prix sur les cartes montres, dans l’Aperçu Rapide et dans l’éditeur produit Admin. La couleur choisie suit dans le panier, les commandes et le message WhatsApp.
 
 ---
 
