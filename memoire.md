@@ -9,8 +9,18 @@
 - **Activité** : Boutique e-commerce bi-univers spécialisée dans la vente de **Montres** (horlogerie) et de **Chaussures** (sneakers & souliers).
 - **Repo GitHub** : `https://github.com/Profzen/luxy` (branche `main`).
 - **Production Vercel** : `https://luxy-navy.vercel.app/` (Back-office : `https://luxy-navy.vercel.app/luxy-atelier-console`, compte propriétaire verrouillé `admin@luxy.shop`).
-- **Contact & Tunnel de commande WhatsApp** : `+228 92 02 67 92` (`https://wa.me/22892026792`).
-- **Mode d’achat actuel** : Pas encore de passerelle de paiement en ligne (carte/Mobile Money). Le client valide son panier → la commande est enregistrée dans **Neon Postgres** (référence `LUX-XXXXXX`) → **WhatsApp** s’ouvre automatiquement avec un message pré-rempli listant les articles, pointures/variantes, quantités, prix, **liens directs vers les images produits**, adresse de livraison et message personnalisé.
+- **Contact & Tunnel de commande WhatsApp** : `+228 92 02 67 92` (`https://wa.me/22892026792`, modifiable dans Admin → *Site & Promos*).
+- **Devise** : **FCFA uniquement** (jamais en €), formaté via `src/lib/formatPrice.js`.
+- **Mode d’achat actuel** : Pas encore de passerelle de paiement en ligne (carte/Mobile Money). Le client valide son panier → la commande est enregistrée dans **Lakebase Postgres** (référence `LUX-XXXXXX`) → **WhatsApp** s’ouvre automatiquement avec un message pré-rempli listant les articles, pointures, couleurs, quantités, prix en FCFA, **liens directs vers les images produits**, adresse de livraison et message personnalisé.
+
+### Règles Permanentes Produit (à ne jamais casser)
+1. **Zéro jargon technique dans l’UI** : ne jamais mentionner Neon, Postgres, Auth, Realtime, AI Gateway, Cloudinary, `localStorage`, Vercel ou noms de templates (`Karma`, `Bloom`, `CoreUI`, `Stylish`) dans le texte visible (boutique publique, admin, messages d’erreur).
+2. **Devise 100% FCFA** sur toute la boutique, le panier, les packs duo, WhatsApp et l’admin.
+3. **Hero** : conserver le fond diagonal `karma-banner-bg.jpg`, faire cohabiter la chaussure ET la montre détourée sur **fond 100% transparent** (sans encadré blanc ni prix).
+4. **Médias** : upload direct signé vers Cloudinary (`f_auto,q_auto`, limite 10 Mo) **sans redimensionnement côté navigateur** pour l’instant (préférence explicite du propriétaire).
+5. **Back-office discret** : route privée `/luxy-atelier-console` (configurable via `VITE_ADMIN_PATH`), aucun lien public vers l’admin, verrouillé au compte propriétaire `admin@luxy.shop`.
+6. **Persistance double** : invité (`localStorage`) + compte client optionnel (Neon Auth + Postgres) avec confirmation de mot de passe obligatoire à l’inscription.
+7. **Mémoire vivante** : enrichir `memoire.md` après chaque évolution significative.
 
 ---
 
@@ -55,13 +65,18 @@ g:\zen\projets\luxy\
 │   ├── schema.sql              # Schéma SQL complet Lakebase Postgres
 │   └── migrate.js              # Script de migration + seed initial (utilise DATABASE_URL_UNPOOLED)
 ├── src/
-│   ├── App.jsx                 # Routeur léger (/ vs route privée admin), Boutique Karma+Stylish+Bloom, Cart/WhatsApp, Compte client
-│   ├── index.css               # Design system complet (Karma, Stylish animations, Bloom, CoreUI React Admin)
-│   ├── lib/neonClient.js       # Clients navigateur @neon/auth et @neon/realtime/client
+│   ├── App.jsx                 # Routeur (/, /collection/:slug, /packs-duo, /luxy-atelier-console), Boutique, Cart/WhatsApp, Compte client, Recherche auto-complétée
+│   ├── index.css               # Design system complet (Karma, Stylish animations, Bloom, CoreUI Admin, 100% responsive mobile)
+│   ├── lib/
+│   │   ├── neonClient.js       # Clients navigateur @neon/auth et @neon/realtime/client
+│   │   ├── formatPrice.js      # Formatage global des prix en FCFA
+│   │   └── colors.js           # Palette de 6 couleurs (carrés) pour Montres & Chaussures
 │   └── components/
-│       ├── AdminPanel.jsx      # Back-office CoreUI React complet (produits, uploads, IA, commandes, newsletter)
+│       ├── AdminPanel.jsx      # Back-office complet (Dashboard, Produits, Packs Duo, Site & Promos CMS, Commandes, Newsletter)
 │       └── OrganicSculpture3D.jsx # Scène 3D Three.js interactive (Montre 3D temps réel + Soulier 3D)
-├── public/images/              # Visuels produits & hero (karma-shoe-hero.png, watch-cutout.png, watch-ivory.jpg, etc.)
+├── public/
+│   ├── favicon.svg             # Logo officiel LUXY (« Onde Double Ruban », Proposition 7)
+│   └── images/                 # Visuels statiques (karma-banner-bg.jpg, karma-shoe-hero.png, watch-cutout.png, studio...)
 ├── neon.ts                     # Infrastructure-as-Code Neon (auth, aiGateway, preview.realtime)
 ├── vercel.json                 # Rewrites Vercel (/api/* -> /api/index.js, /* -> /index.html)
 ├── .env.example                # Modèle de variables d'environnement (sans secrets)
@@ -76,16 +91,18 @@ g:\zen\projets\luxy\
 - **Services actifs** :
   1. **Lakebase Postgres** : `DATABASE_URL` (pooled, pour l’app) et `DATABASE_URL_UNPOOLED` (direct, pour `npm run db:migrate`). Note technique : `cleanPgUrl()` retire le paramètre `channel_binding` avant passage à `pg` pour éviter le timeout SCRAM sur Node 22 / Windows.
   2. **Neon Auth (Managed Better Auth)** : `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL`, `VITE_NEON_AUTH_URL`. Vérification serveur via `jose` (`EdDSA` JWKS).
-  3. **Neon Realtime** : `NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`, `VITE_NEON_REALTIME_URL`. Origine locale `http://localhost:5173` activée ; pas de RLS sur `products`/`orders` afin que `useLiveQuery` fonctionne.
+  3. **Neon Realtime** : `NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`, `VITE_NEON_REALTIME_URL`. Origines `http://localhost:5173` et `https://luxy-navy.vercel.app` activées ; pas de RLS sur `products`/`orders` afin que `useLiveQuery` fonctionne.
   4. **Neon AI Gateway** : `NEON_AI_GATEWAY_BASE_URL`, `NEON_AI_GATEWAY_TOKEN`. Connecté (27 modèles détectés), en attente de crédits AI Gateway sur Neon Billing (`paid_plan_required`) ; un fallback propre est actif dans l’admin.
+  5. **Cloudinary (Stockage & CDN Médias)** : `cloudName: diq5m1p2u`, dossier `luxy`, variables `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_URL` (jamais committées). Signature SHA-1 côté serveur (`POST /api/upload/signature`) + upload direct navigateur → Cloudinary (`f_auto,q_auto`, jusqu’à 10 Mo/image).
 
 ### Tables Postgres (`server/schema.sql`)
-- `products` : catalogue montres & chaussures (`category`, `price`, `old_price`, `specs` JSONB dynamique, `stock`, `featured`, `is_deal`, `published`).
-- `orders` & `order_items` : commandes clients (`order_number`, `status`, `customer_note`, `user_email`, lignes d’articles + variantes).
-- `media_assets` : stockage persistant des images uploadées depuis le back-office (`BYTEA`, servies sur `GET /api/media/:id` avec cache long — compatible Vercel serverless).
-- `admin_users` : liste blanche stricte des emails administrateurs.
+- `products` : catalogue montres & chaussures (`category`, `price`, `old_price`, `tag`, `specs` JSONB incluant `sizes` et `colors` [max 6], `stock`, `featured`, `is_deal`, `published`).
+- `duo_packs` : packs Montre + Chaussure gérés depuis l’admin (`title`, `badge`, `watch_id`, `shoe_id`, `discount_percent`, `custom_price`, `description`, `published`).
+- `orders` & `order_items` : commandes clients (`order_number`, `status`, `customer_note`, `user_email`, lignes d’articles + variantes pointure/couleur).
+- `media_assets` : stockage de secours en base (`BYTEA`, `GET /api/media/:id`) si Cloudinary n’est pas configuré.
+- `admin_users` : liste blanche stricte des emails administrateurs (actuellement verrouillée sur `admin@luxy.shop`).
 - `user_state` : panier & favoris synchronisés pour les clients connectés (`user_email`, `cart`, `wishlist`).
-- `reviews`, `faqs`, `newsletter_subscribers`, `site_settings`.
+- `reviews`, `faqs`, `newsletter_subscribers`, `site_settings` (clé `site` : textes & images Hero, Offre Exclusive + compte à rebours, bannière Pack Duo, numéro WhatsApp).
 
 ---
 
@@ -140,8 +157,10 @@ g:\zen\projets\luxy\
 
 ---
 
-## 8. Prochaines Étapes Suggérées
-1. Déployer `Profzen/luxy` sur **Vercel**, puis autoriser le domaine `.vercel.app` sur Neon Auth & Realtime.
-2. Initialiser le compte Admin propriétaire unique sur `https://<domaine>/luxy-atelier-console`.
-3. Ajouter de vrais produits (photos, prix, stocks, pointures) depuis le back-office CoreUI.
-4. *(Optionnel)* Ajouter des crédits Neon AI Gateway pour activer la rédaction IA en direct, et intégrer plus tard un moyen de paiement en ligne (FedaPay / PayGate / Stripe) en complément de WhatsApp.
+## 8. État Actuel & Prochaines Étapes Possibles
+- **En production & opérationnel** : `https://luxy-navy.vercel.app/` (boutique publique + pages dédiées Collections & Packs Duo + WhatsApp `+228 92 02 67 92`) et `https://luxy-navy.vercel.app/luxy-atelier-console` (admin verrouillé `admin@luxy.shop`, CRUD Produits, Packs Duo, Site & Promos CMS, Commandes, Newsletter, upload direct Cloudinary).
+- **Idées d’évolutions futures (quand le propriétaire le demandera)** :
+  1. Ajouter `loading="lazy"` et redimensionnement CDN à la volée (`w_800`) sur les vignettes quand le catalogue grandira.
+  2. Ajouter des crédits Neon AI Gateway pour activer la rédaction IA générative en direct dans l’admin.
+  3. Intégrer un paiement en ligne (FedaPay / PayGate / Mobile Money / Stripe) en complément du tunnel WhatsApp.
+  4. Ajouter un éditeur d’Avis clients & FAQ directement dans l’admin si besoin.
